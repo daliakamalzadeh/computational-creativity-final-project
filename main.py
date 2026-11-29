@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Optional, Tuple
 
-from audacity_workflow import AudacityError, AudacityPipe, Selection, audition, sample_preview
+from audacity_workflow import AudacityError, AudacityPipe, Selection, audition, sample_preview, effect_preview, EFFECTS
 
 CLAP_MODEL = "laion/clap-htsat-unfused"
 BEAT_SAMPLE_RATE = 22050   # beat tracker always works at this rate, whatever the file's rate
@@ -104,7 +104,8 @@ def freesound_candidates(query, token, directory, limit):
 
     candidates = []
     for result in search_freesound(query, token, limit):
-        preview_url = result.get("previews", {}).get("preview-hq-mp3")
+        previews = result.get("previews") or {}
+        preview_url = previews.get("preview-hq-mp3") or previews.get("preview-lq-mp3")
         if not preview_url:
             continue
         try:
@@ -121,6 +122,10 @@ def freesound_candidates(query, token, directory, limit):
             result.get("username", ""), result.get("license", ""),
         ))
     return candidates
+
+
+class NoUsableCandidates(ValueError):
+    pass
 
 
 def load_usable_candidates(candidates):
@@ -143,7 +148,7 @@ def load_usable_candidates(candidates):
         loaded.append((candidate, audio, rate))
 
     if not loaded:
-        raise ValueError("No usable candidates. Try a different search or local sample files.")
+        raise NoUsableCandidates("No usable candidates. Try a different search or local sample files.")
     return loaded
 
 
@@ -250,10 +255,101 @@ def prepare_candidates(candidates, description, target, output, limit, use_clap)
         suggestions.append((candidate.name, sample_preview, output_path))
     return suggestions
 
+OLLAMA_MODEL = "qwen2.5:3b"
+OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat"
+
+CREATIVITY_MODES = {
+    "conventional": (
+        "Use a common backing sound such as shaker, tambourine, or soft hand percussion. "
+        "Favor a steady subdivision and familiar timbre. Avoid found sounds and novelty effects."
+    ),
+    "experimental": (
+        "Use an unusual but rhythmically usable sound such as tapped glass, brushed paper, "
+        "or metallic ticks. Favor an unexpected texture or syncopation that still fits the pulse."
+    ),
+}
+
+
+def generate_suggestion(analysis, mode):
+    """Generate a sample brief and a fade using audio timing metadata."""
+    import requests
+
+    fields = {
+        "description": {"type": "string"},
+        "search_terms": {"type": "string"},
+        "effect": {"type": "string", "enum": list(EFFECTS)},
+        "effect_reason": {"type": "string"},
+    }
+    instructions = (
+        "You are COCONUT, a music production assistant. " + CREATIVITY_MODES[mode]
+        + " You only receive timing metadata. Do not assume a genre, harmony or instruments. "
+          "Suggest one short isolated sample as a musical layer. Describe the proposed sound itself "
+          "in one sentence for CLAP. Provide one Freesound search phrase of two to four words "
+          "with no commas, alternatives, BPM numbers, or extra keywords. If BPM is missing, "
+          "use a texture without a strict beat. The fade applies to the user's original "
+          "Audacity selection. Explain the fade in one short sentence."
+    )
+    context = {
+        "duration_seconds": round(analysis.duration, 2),
+        "bpm": analysis.bpm,
+        "beat_times_seconds": [round(beat, 3) for beat in analysis.beat_times[:32]],
+    }
+    schema = {
+        "type": "object",
+        "properties": fields,
+        "required": list(fields),
+        "additionalProperties": False,
+    }
+    try:
+        response = requests.post(
+            OLLAMA_CHAT_URL,
+            json={
+                "model": OLLAMA_MODEL,
+                "stream": False,
+                "format": schema,
+                "options": {"temperature": 0.7, "num_predict": 300},
+                "messages": [
+                    {"role": "system", "content": instructions},
+                    {"role": "user", "content": json.dumps(context)},
+                ],
+            },
+            timeout=(5, 180),
+        )
+        response.raise_for_status()
+    except requests.HTTPError as exc:
+        if response.status_code == 404:
+            raise ValueError(f"Ollama model unavailable. Run ollama pull {OLLAMA_MODEL}.") from exc
+        raise ValueError(f"Ollama request failed (HTTP {response.status_code}).") from exc
+    except requests.Timeout as exc:
+        raise ValueError("Ollama took too long to generate a suggestion. Try again.") from exc
+    except requests.RequestException as exc:
+        raise ValueError("Could not reach local Ollama. Start Ollama and try again.") from exc
+
+    try:
+        result = response.json()
+        if result.get("done") is not True or result.get("done_reason") == "length":
+            raise ValueError
+        idea = json.loads(result["message"]["content"])
+        if not isinstance(idea, dict) or set(idea) != set(fields):
+            raise ValueError
+        if any(not isinstance(value, str) or not value.strip() for value in idea.values()):
+            raise ValueError
+        idea = {field: value.strip() for field, value in idea.items()}
+        if idea["effect"] not in EFFECTS:
+            raise ValueError
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ValueError("Ollama did not return a usable music suggestion. Try again.") from exc
+    return idea
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, help="Analyze a file instead of the Audacity selection.")
-    parser.add_argument("--query", help="Sound description to rank against and to search on Freesound.")
+    prompt = parser.add_mutually_exclusive_group()
+    prompt.add_argument("--query", help="Manual sound description for CLAP and Freesound.")
+    prompt.add_argument("--mode", choices=CREATIVITY_MODES, help="Generate an AI suggestion.")
+    parser.add_argument("--suggest-only", action="store_true",
+                        help="Print the AI idea without searching or previewing.")
     parser.add_argument("--search", help="Optional shorter Freesound search terms.")
     parser.add_argument("--local", type=Path, action="append", default=[],
                         help="Use local candidates. Repeat for each file.")
@@ -264,17 +360,45 @@ def parse_args():
                         help="Use search or input order to test the audio workflow without CLAP.")
     args = parser.parse_args()
 
-    if (args.local or args.search or args.output) and not args.query:
-        parser.error("--local, --search and --output require --query")
-    if args.query and args.input and not args.output:
+    matching = args.query is not None or args.mode is not None
+    if args.suggest_only and (not args.mode or args.local or args.search or args.output):
+        parser.error("--suggest-only requires --mode and cannot be used with --local, --search or --output")
+    if (args.local or args.output) and not matching:
+        parser.error("--local and --output require --query or --mode")
+    if args.search and args.query is None:
+        parser.error("--search requires --query. AI modes generate search terms.")
+    if matching and args.input and not args.output and not args.suggest_only:
         parser.error("add --output when matching against a file, or omit --input to preview against the Audacity selection")
-    if args.query and not args.query.strip():
+    if args.query is not None and not args.query.strip():
         parser.error("--query must contain a description")
 
     args.token = os.environ.get("FREESOUND_API_KEY", "").strip()
-    if args.query and not args.local and not args.token:
+    if matching and not args.suggest_only and not args.local and not args.token:
         parser.error("set FREESOUND_API_KEY in your environment or supply local files with --local")
     return parser, args
+
+
+def search_and_prepare(query, description, analysis, args, temp, output):
+    # Broadening is for AI-generated keywords. Manual searches keep the supplied query.
+    queries = [query]
+    if args.mode:
+        words = query.replace(",", " ").split()
+        queries.extend(" ".join(words[:count]) for count in range(len(words) - 1, 0, -1))
+
+    for terms in dict.fromkeys(queries):
+        print(f"Searching Freesound for: {terms}", flush=True)
+        candidates = freesound_candidates(terms, args.token, temp, args.pool)
+        try:
+            return prepare_candidates(
+                candidates, description, analysis, output, args.limit, not args.skip_clap,
+            )
+        except NoUsableCandidates:
+            if not args.mode:
+                raise
+
+    if args.output:
+        raise NoUsableCandidates("No playable Freesound samples found after broadening the search.")
+    return []
 
 
 def main():
@@ -298,23 +422,34 @@ def main():
             analysis = analyze_audio(audio, sample_rate)
             print(json.dumps(asdict(analysis), indent=2))
 
-            if not args.query:
+            description, search_terms = args.query, args.search
+            idea = None
+            if args.mode:
+                idea = generate_suggestion(analysis, args.mode)
+                description, search_terms = idea["description"], idea["search_terms"]
+                print(json.dumps(idea, indent=2))
+            if not description or args.suggest_only:
                 return
-
-            # Find candidates, then rank and prepare them.
-            if args.local:
-                candidates = [Candidate(path, path.stem) for path in args.local]
-            else:
-                candidates = freesound_candidates(args.search or args.query, args.token, temp, args.pool)
 
             output = args.output or temp
             output.mkdir(parents=True, exist_ok=True)
-            suggestions = prepare_candidates(
-                candidates, args.query, analysis, output, args.limit, not args.skip_clap,
-            )
+            if args.local:
+                candidates = [Candidate(path, path.stem) for path in args.local]
+                suggestions = prepare_candidates(
+                    candidates, description, analysis, output, args.limit, not args.skip_clap,
+                )
+            else:
+                suggestions = search_and_prepare(
+                    search_terms or description, description, analysis, args, temp, output,
+                )
+                if not suggestions:
+                    print("No playable Freesound samples found. Previewing the suggested fade only.")
 
             # Without --output, preview the suggestions inside Audacity.
             if not args.output:
+                if idea:
+                    effect = idea["effect"]
+                    suggestions.append((effect, effect_preview, effect))
                 with AudacityPipe() as pipe:
                     if Selection.capture(pipe) != selection:
                         raise AudacityError("The Audacity selection changed. Rerun on the intended section.")

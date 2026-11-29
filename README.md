@@ -24,3 +24,21 @@ Use the same Audacity setup and selection. This uses the bundled Track B as a de
 python -m pip install -r requirements.txt
 python .\main.py --query "rhythmic accompaniment" --local "Practice Track B (125BPM).wav" --skip-clap
 ```
+## AI suggestions
+
+Install and start [Ollama for Windows](https://ollama.com/download/windows), then download the local model once:
+
+```powershell
+ollama pull qwen2.5:3b
+```
+
+Leave Ollama running. Set the Freesound key as above, highlight a section in Audacity, and run one of these commands:
+
+```powershell
+py -3.12 .\main.py --mode conventional
+py -3.12 .\main.py --mode experimental
+```
+
+Run one mode at a time. Conventional favors familiar sounds. Experimental favors unusual sounds or rhythms. Both use the same local model with duration, tempo and up to 32 beat times. Suggestion generation needs no API key. The AI's description goes to CLAP and its keywords go to Freesound. Press **N** through the sample previews to reach the suggested fade.
+
+Add `--suggest-only` to print the AI idea without Freesound. Add `--input "Practice Track A (126BPM).wav"` with it to try this without Audacity.
