@@ -11,11 +11,11 @@ from uuid import uuid4
 # Effects we can preview, mapped to the Audacity command that applies them.
 EFFECTS = {"fade-in": "FadeIn:", "fade-out": "FadeOut:"}
 
-# Accepted answers at the Keep / Reject / Another prompt.
+# Accepted answers at the prompt. A number jumps to that suggestion.
 ANSWERS = {
     "k": "keep", "keep": "keep",
-    "r": "reject", "reject": "reject",
-    "n": "another", "another": "another", "suggest another": "another",
+    "p": "previous", "previous": "previous",
+    "q": "quit", "quit": "quit",
 }
 
 
@@ -208,10 +208,12 @@ def effect_preview(pipe, selection, effect):
     return finish
 
 
-def ask_decision():
-    """Prompt until the user gives a valid answer: keep, reject or another."""
+def ask_decision(count):
+    """Prompt until the user gives a valid answer: a number, previous, keep or quit."""
     while True:
-        answer = input("[K]eep  [R]eject  [N] Suggest another: ").strip().lower()
+        answer = input(f"[1-{count}] Jump  [P]revious  [K]eep  [Q]uit: ").strip().lower()
+        if answer.isdigit() and 1 <= int(answer) <= count:
+            return int(answer) - 1
         if answer in ANSWERS:
             return ANSWERS[answer]
 
@@ -220,19 +222,24 @@ def audition(pipe, selection, candidates):
     print("In Audacity, press Space to listen. Stop playback before deciding.")
     print("Leave the project and its edits alone while a preview is pending.")
 
-    for label, preview, value in candidates:
-        print(f"Preview: {label}")
+    index = 0
+    while True:
+        label, preview, value = candidates[index]
+        print(f"Preview {index + 1}: {label}")
         finish = preview(pipe, selection, value)
-        decision = "reject"  # if anything interrupts the prompt, undo the preview
+        decision = "quit"  # if anything interrupts the prompt, undo the preview
         try:
-            decision = ask_decision()
+            decision = ask_decision(len(candidates))
         finally:
             finish(decision == "keep")
 
-        if decision != "another":
-            print(f"{'Kept' if decision == 'keep' else 'Rejected'}: {label}")
+        if decision == "previous":
+            index = max(index - 1, 0)
+        elif isinstance(decision, int):
+            index = decision
+        else:
+            print(f"{'Kept' if decision == 'keep' else 'Stopped'}: {label}")
             return
-    print("No more suggestions available.")
 
 
 def main():

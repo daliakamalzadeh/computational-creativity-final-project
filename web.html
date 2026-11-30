@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>COCONUT</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  label { display: block; margin-top: 0.8rem; font-weight: 600; }
+  input, select { width: 100%; padding: 0.5rem; font-size: 1rem; box-sizing: border-box; }
+  button { padding: 0.45rem 0.9rem; font-size: 0.95rem; cursor: pointer; }
+  #status { margin: 1rem 0; color: #555; }
+  #status.error { color: #c01c28; }
+  .item { display: flex; align-items: center; gap: 0.5rem; border: 1px solid #ddd; border-radius: 8px;
+          padding: 0.6rem 0.8rem; margin-bottom: 0.5rem; }
+  .item .name { flex: 1; }
+  .item .state { width: 6.5rem; text-align: right; color: #777; font-size: 0.9rem; }
+  .item.active { border-color: #1a5fb4; }
+  .item.kept { background: #eef8f0; }
+  .item.discarded { opacity: 0.5; }
+  pre { background: #f5f5f5; padding: 0.8rem; white-space: pre-wrap; font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<h1>COCONUT</h1>
+<p>Highlight 5–10 seconds in Audacity, describe a sound and click Search.</p>
+
+<label for="mode">Idea</label>
+<select id="mode">
+  <option value="">My own description</option>
+  <option value="conventional">AI: conventional</option>
+  <option value="experimental">AI: experimental</option>
+</select>
+<label for="query">Description</label>
+<input id="query" value="A short, dry shaker loop with steady eighth notes">
+<label for="search">Freesound search words (optional)</label>
+<input id="search" value="shaker loop">
+<p><button id="go">Search</button></p>
+
+<div id="status"></div>
+<div id="list"></div>
+<p id="controls" hidden>
+  <button onclick="send('/stop')">Stop playback</button>
+  <button onclick="send('/done', {}, 'Done. Save your project in Audacity.')">Done</button>
+</p>
+<pre id="log" hidden></pre>
+
+<script>
+const [mode, query, search, go, status, list, controls, log] =
+  ["mode", "query", "search", "go", "status", "list", "controls", "log"].map(id => document.getElementById(id));
+const LABELS = { open: "", active: "In Audacity", kept: "Kept", discarded: "Discarded" };
+
+async function send(path, body = {}, message = "") {
+  const response = await fetch(path, { method: "POST", body: JSON.stringify(body) });
+  const result = await response.json();
+  setStatus(result.error || message, Boolean(result.error));
+  showItems(result.items);
+  if (result.log) {
+    log.hidden = false;
+    log.textContent = result.log;
+  }
+  return result;
+}
+
+function setStatus(text, isError) {
+  status.textContent = text;
+  status.className = isError ? "error" : "";
+}
+
+function showItems(items) {
+  list.replaceChildren();
+  controls.hidden = items.length === 0;
+  items.forEach((item, index) => {
+    const row = document.createElement("div");
+    row.className = "item " + item.status;
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = `${index + 1}. ${item.label}`;
+    const state = document.createElement("span");
+    state.className = "state";
+    state.textContent = LABELS[item.status];
+    row.append(name, state);
+    const finished = item.status === "kept" || item.status === "discarded";
+    for (const [text, path] of [["Play", "/play"], ["Keep", "/keep"], ["Discard", "/discard"]]) {
+      const button = document.createElement("button");
+      button.textContent = text;
+      button.disabled = finished;
+      button.onclick = () => send(path, { index }, `${text}: suggestion ${index + 1}`);
+      row.append(button);
+    }
+    list.append(row);
+  });
+}
+
+go.onclick = async () => {
+  go.disabled = true;
+  setStatus("Searching... this can take a minute.");
+  const result = await send("/search", { mode: mode.value, query: query.value, search: search.value });
+  if (!result.error) setStatus(`${result.items.length} suggestions. Click Play to listen.`);
+  go.disabled = false;
+};
+
+mode.onchange = () => {
+  query.disabled = search.disabled = mode.value !== "";  // the AI writes these itself
+};
+</script>
+</body>
+</html>

@@ -192,6 +192,30 @@ def clap_scores(description, audio_files):
 # Step 4: adjust a candidate so it fits the target (tempo and length)
 # ---------------------------------------------------------------------------
 
+def beat_offset(beats, period):
+    import numpy as np
+
+    angles = np.mod(beats, period) / period * 2 * np.pi
+    return np.angle(np.mean(np.exp(1j * angles))) / (2 * np.pi) * period  # average position within one beat
+
+
+def align_to_beat(audio, sample_rate, beats, bpm, target):
+    import numpy as np
+
+    period = 60 / max(target.bpm, bpm or 0)  # faster pulse, in case one tempo was read at half speed
+    shift = (beat_offset(target.beat_times, period) - beat_offset(beats, period)) % period  # move later by this
+    if shift > period / 2:
+        shift -= period  # moving earlier is shorter
+    count = round(abs(shift) * sample_rate)
+    if shift >= 0:
+        silence = np.zeros(audio.shape[:-1] + (count,), dtype=audio.dtype)
+        return np.concatenate([silence, audio], axis=-1)
+    audio = audio[..., count:].copy()
+    fade = min(64, audio.shape[-1])
+    audio[..., :fade] *= np.linspace(0, 1, fade)  # short fade-in to avoid a click
+    return audio
+
+
 def prepare_sample(audio, sample_rate, target):
     """Tempo-match a clip when a plausible beat rate was detected and fit the selection."""
     import librosa
@@ -209,6 +233,13 @@ def prepare_sample(audio, sample_rate, target):
         rate = target.bpm / closest
         if abs(rate - 1) > 0.005:  # ignore tiny differences
             audio = librosa.effects.time_stretch(audio, rate=rate)
+
+    # Move the clip so its beats land on the beats of the selection.
+    if target.bpm and target.beat_times:
+        beats = analyze_audio(audio, sample_rate)
+        nearby = [beat for beat in beats.beat_times if beat < target.duration]
+        if nearby:
+            audio = align_to_beat(audio, sample_rate, nearby, beats.bpm, target)
 
     # Trim to the selection's length, with a 10 ms fade-out to avoid a click.
     count = max(1, round(target.duration * sample_rate))
@@ -450,6 +481,7 @@ def main():
                 if idea:
                     effect = idea["effect"]
                     suggestions.append((effect, effect_preview, effect))
+                    print(f"{len(suggestions)}. {effect} (suggested fade)")
                 with AudacityPipe() as pipe:
                     if Selection.capture(pipe) != selection:
                         raise AudacityError("The Audacity selection changed. Rerun on the intended section.")

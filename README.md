@@ -14,7 +14,7 @@ $env:FREESOUND_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "Pas
 py -3.12 .\main.py --query "A short, dry shaker loop with steady eighth notes" --search "shaker loop"
 ```
 
-CLAP downloads its model on the first run. When **Preview** appears, press **Space** in Audacity to listen. Stop playback before choosing **K** to keep, **R** to reject and end, or **N** to try the next result. Save in Audacity to keep your edits.
+CLAP downloads its model on the first run. When **Preview** appears, press **Space** in Audacity to listen. Stop playback before typing a number to jump to that result, **P** for the previous one, **K** to keep or **Q** to stop. Save in Audacity to keep your edits.
 
 ## Quick test without an API key
 
@@ -39,6 +39,16 @@ py -3.12 .\main.py --mode conventional
 py -3.12 .\main.py --mode experimental
 ```
 
-Run one mode at a time. Conventional favors familiar sounds. Experimental favors unusual sounds or rhythms. Both use the same local model with duration, tempo and up to 32 beat times. Suggestion generation needs no API key. The AI's description goes to CLAP and its keywords go to Freesound. Press **N** through the sample previews to reach the suggested fade.
+Run one mode at a time. Conventional favors familiar sounds. Experimental favors unusual sounds or rhythms. Both use the same local model with duration, tempo and up to 32 beat times. Suggestion generation needs no API key. The AI's description goes to CLAP and its keywords go to Freesound. The suggested fade is the last item in the list.
 
 Add `--suggest-only` to print the AI idea without Freesound. Add `--input "Practice Track A (126BPM).wav"` with it to try this without Audacity.
+
+## Web page
+
+Set the Freesound key as above, highlight a section in Audacity, and run:
+
+```powershell
+py -3.12 .\web.py
+```
+
+Your browser opens the COCONUT page. Choose your own description or an AI mode, click **Search**, and use **Play**, **Keep** and **Discard** on each result. Click **Done** when you are finished, and press **Ctrl+C** in the terminal to stop the page.
