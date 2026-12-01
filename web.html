@@ -2,106 +2,371 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>COCONUT</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #222; }
-  label { display: block; margin-top: 0.8rem; font-weight: 600; }
-  input, select { width: 100%; padding: 0.5rem; font-size: 1rem; box-sizing: border-box; }
-  button { padding: 0.45rem 0.9rem; font-size: 0.95rem; cursor: pointer; }
-  #status { margin: 1rem 0; color: #555; }
-  #status.error { color: #c01c28; }
-  .item { display: flex; align-items: center; gap: 0.5rem; border: 1px solid #ddd; border-radius: 8px;
-          padding: 0.6rem 0.8rem; margin-bottom: 0.5rem; }
-  .item .name { flex: 1; }
-  .item .state { width: 6.5rem; text-align: right; color: #777; font-size: 0.9rem; }
-  .item.active { border-color: #1a5fb4; }
-  .item.kept { background: #eef8f0; }
+  /* Fresh turquoise theme */
+  :root { --bg: #ecfaf7; --card: #fff; --line: #cfeee7; --text: #16302c; --soft: #56716c;
+          --head: linear-gradient(110deg, #0fb39a, #22a6e0);
+          --accent: #0f9f8a; --accent-hover: #0c8a77; --link: #0b7f6f;
+          --sky: #22a6e0; --green: #1f9d55; --red: #c4314b; }
+  html { background: var(--bg); }
+  body { font-family: system-ui, sans-serif; margin: 0; color: var(--text); line-height: 1.45; }
+  header { background: var(--head); color: #fff; }
+  header .inner, main { max-width: 760px; margin: 0 auto; padding: 0 1rem; }
+  header .inner { padding-top: 1.3rem; padding-bottom: 1.2rem; }
+  main { padding-top: 1.2rem; padding-bottom: 5rem; }
+  h1 { margin: 0; }
+  .tagline { margin: 0.2rem 0 0; opacity: 0.92; }
+  a { color: var(--link); }
+  label { display: block; margin-top: 0.9rem; font-weight: 600; }
+  .hint { font-weight: normal; color: var(--soft); font-size: 0.85rem; }
+  input, select { width: 100%; padding: 0.5rem; font-size: 1rem; box-sizing: border-box; color: var(--text);
+                  background: #fff; border: 1px solid #bfe3da; border-radius: 8px; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button { padding: 0.45rem 1rem; font-size: 0.95rem; cursor: pointer; color: var(--text);
+           border: 1px solid #bfe3da; border-radius: 999px; background: #fff; }
+  button:hover:not(:disabled) { background: #e3f6f1; }
+  button:disabled { cursor: default; opacity: 0.45; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600;
+                   padding: 0.55rem 1.5rem; }
+  button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+  button.link { border: none; background: none; color: var(--link); padding: 0; text-decoration: underline; }
+
+  .form, .item, #audacity { background: var(--card); }
+  .form, .item { box-shadow: 0 1px 3px rgba(15, 100, 85, 0.08); }
+
+  /* Steps 1-2-3, each its own colour */
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; margin-bottom: 1rem; }
+  .step { border-radius: 10px; padding: 0.65rem 0.75rem; font-size: 0.9rem; }
+  .step:nth-child(1) { background: #c9f2e8; }
+  .step:nth-child(2) { background: #cfeefc; }
+  .step:nth-child(3) { background: #fff0bf; }
+  .step b { display: block; }
+
+  /* Audacity connection */
+  #audacity { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0.8rem; border-radius: 10px;
+              border: 1px solid var(--line); font-size: 0.92rem; }
+  #audacity .dot { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: #aaa; flex: none; }
+  #audacity.ok .dot { background: #2ec27e; }
+  #audacity.bad { background: #fdecef; border-color: #f2b8c2; }
+  #audacity.bad .dot { background: var(--red); }
+  #audacity .text { flex: 1; }
+
+  .form { border: 1px solid var(--line); border-radius: 12px; padding: 0.2rem 1rem 1rem; margin-top: 1rem; }
+  #modeHelp { color: var(--soft); font-size: 0.88rem; margin: 0.4rem 0 0; }
+  #searchRow { display: flex; align-items: center; gap: 0.8rem; margin-top: 1rem; }
+
+  #status { margin: 1rem 0; color: var(--soft); min-height: 1.4em; }
+  #status.error { color: var(--red); font-weight: 600; }
+  .spinner { display: inline-block; width: 0.9em; height: 0.9em; border: 2px solid #bfe3da;
+             border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite;
+             vertical-align: -0.1em; margin-right: 0.4rem; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Why these suggestions */
+  #summary { border-left: 4px solid var(--sky); background: #e2f6f9; padding: 0.7rem 1rem; margin: 1rem 0;
+             border-radius: 0 10px 10px 0; }
+  #summary h2 { font-size: 1rem; margin: 0 0 0.4rem; }
+  #summary p { margin: 0.25rem 0; }
+  .facts { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; color: var(--soft); font-size: 0.9rem; margin-top: 0.4rem; }
+
+  .item { border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem 0.8rem; margin-bottom: 0.5rem; }
+  .item .top { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+  .item .name { flex: 1; font-weight: 600; min-width: 12rem; }
+  .item .state { color: var(--soft); font-size: 0.85rem; }
+  .item .details { color: var(--soft); font-size: 0.85rem; margin-top: 0.35rem; }
+  .item .note { color: var(--green); font-size: 0.85rem; margin-top: 0.35rem; }
+  .item.active { border-color: var(--sky); box-shadow: 0 0 0 1px var(--sky); }
+  .item.active .state { color: #1580b3; font-weight: 600; }
+  .item.kept { background: #e0f6e6; border-color: #9fd8b0; }
+  .item.kept .state { color: var(--green); font-weight: 600; }
   .item.discarded { opacity: 0.5; }
-  pre { background: #f5f5f5; padding: 0.8rem; white-space: pre-wrap; font-size: 0.85rem; }
+
+  .repeat { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;
+            padding-top: 0.5rem; border-top: 1px dashed #9fd8b0; font-size: 0.9rem; }
+  .repeat input { width: 9rem; padding: 0.3rem; font-size: 0.9rem; }
+  .repeat select { width: auto; padding: 0.3rem; font-size: 0.9rem; }
+
+  /* Always-visible bar while reviewing */
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line);
+              padding: 0.6rem 1rem; display: flex; justify-content: center; gap: 0.6rem;
+              box-shadow: 0 -2px 8px rgba(15, 100, 85, 0.08); }
+  #controls[hidden] { display: none; }
+  details { margin-top: 1.5rem; color: var(--soft); }
+  pre { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 0.8rem; white-space: pre-wrap;
+        font-size: 0.85rem; }
+  @media (max-width: 560px) { .steps { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
-<h1>COCONUT</h1>
-<p>Highlight 5–10 seconds in Audacity, describe a sound and click Search.</p>
+<header><div class="inner">
+  <h1>COCONUT</h1>
+  <p class="tagline">Find a sample that fits your song, then build it into your arrangement.</p>
+</div></header>
+<main>
 
-<label for="mode">Idea</label>
-<select id="mode">
-  <option value="">My own description</option>
-  <option value="conventional">AI: conventional</option>
-  <option value="experimental">AI: experimental</option>
-</select>
-<label for="query">Description</label>
-<input id="query" value="A short, dry shaker loop with steady eighth notes">
-<label for="search">Freesound search words (optional)</label>
-<input id="search" value="shaker loop">
-<p><button id="go">Search</button></p>
+<div class="steps">
+  <div class="step"><b>1. Select</b>Highlight 5–10 seconds of your song in Audacity.</div>
+  <div class="step"><b>2. Search</b>Describe a sound, or let the AI come up with an idea.</div>
+  <div class="step"><b>3. Arrange</b>Play, keep the one you like, and repeat it over the song.</div>
+</div>
 
-<div id="status"></div>
+<div id="audacity">
+  <span class="dot"></span>
+  <span class="text">Checking Audacity…</span>
+  <button class="link" id="recheck">Check again</button>
+</div>
+
+<div class="form">
+  <label for="mode">Where should the idea come from?</label>
+  <select id="mode">
+    <option value="">I'll describe the sound myself</option>
+    <option value="conventional">AI idea: conventional</option>
+    <option value="experimental">AI idea: experimental</option>
+  </select>
+  <p id="modeHelp"></p>
+
+  <div id="ownFields">
+    <label for="query">Describe the sound <span class="hint">— used to rank the results</span></label>
+    <input id="query" value="A short, dry shaker loop with steady eighth notes">
+    <label for="search">Search words <span class="hint">— optional, 1–3 short words work best</span></label>
+    <input id="search" value="shaker loop">
+  </div>
+
+  <div id="searchRow">
+    <button id="go" class="primary">Search</button>
+    <span class="hint">Takes up to a minute. Press Enter to start.</span>
+  </div>
+</div>
+
+<div id="status" aria-live="polite"></div>
+<div id="summary" hidden></div>
 <div id="list"></div>
-<p id="controls" hidden>
-  <button onclick="send('/stop')">Stop playback</button>
-  <button onclick="send('/done', {}, 'Done. Save your project in Audacity.')">Done</button>
-</p>
-<pre id="log" hidden></pre>
 
+<div id="controls" hidden>
+  <button id="stop">■ Stop playback</button>
+  <button id="done">✓ Done</button>
+</div>
+<details id="logbox" hidden><summary>Technical log</summary><pre id="log"></pre></details>
+
+</main>
 <script>
-const [mode, query, search, go, status, list, controls, log] =
-  ["mode", "query", "search", "go", "status", "list", "controls", "log"].map(id => document.getElementById(id));
-const LABELS = { open: "", active: "In Audacity", kept: "Kept", discarded: "Discarded" };
+const $ = id => document.getElementById(id);
+const LABELS = { open: "", active: "▶ In Audacity", kept: "✓ Kept", discarded: "Discarded" };
+const MODE_HELP = {
+  "": "",
+  conventional: "The AI listens to the tempo of your selection and suggests a familiar sound, like a shaker or tambourine.",
+  experimental: "The AI listens to the tempo of your selection and suggests something unusual, like tapped glass or metallic ticks.",
+};
+let songEnd = null;
+let busy = false;
+
+// ---- Talking to the server --------------------------------------------------
 
 async function send(path, body = {}, message = "") {
-  const response = await fetch(path, { method: "POST", body: JSON.stringify(body) });
-  const result = await response.json();
-  setStatus(result.error || message, Boolean(result.error));
-  showItems(result.items);
-  if (result.log) {
-    log.hidden = false;
-    log.textContent = result.log;
-  }
-  return result;
-}
-
-function setStatus(text, isError) {
-  status.textContent = text;
-  status.className = isError ? "error" : "";
-}
-
-function showItems(items) {
-  list.replaceChildren();
-  controls.hidden = items.length === 0;
-  items.forEach((item, index) => {
-    const row = document.createElement("div");
-    row.className = "item " + item.status;
-    const name = document.createElement("span");
-    name.className = "name";
-    name.textContent = `${index + 1}. ${item.label}`;
-    const state = document.createElement("span");
-    state.className = "state";
-    state.textContent = LABELS[item.status];
-    row.append(name, state);
-    const finished = item.status === "kept" || item.status === "discarded";
-    for (const [text, path] of [["Play", "/play"], ["Keep", "/keep"], ["Discard", "/discard"]]) {
-      const button = document.createElement("button");
-      button.textContent = text;
-      button.disabled = finished;
-      button.onclick = () => send(path, { index }, `${text}: suggestion ${index + 1}`);
-      row.append(button);
+  setBusy(true);
+  try {
+    const response = await fetch(path, { method: "POST", body: JSON.stringify(body) });
+    const result = await response.json();
+    if (result.check) showCheck(result.check);  // a check reports in its own box, not the status line
+    if (path !== "/check") {
+      setStatus(result.error || message, Boolean(result.error));
+      showSummary(result.summary);
+      showItems(result.items);
     }
-    list.append(row);
+    if (result.log) {
+      $("logbox").hidden = false;
+      $("log").textContent = result.log;
+    }
+    return result;
+  } catch (error) {
+    setStatus("Lost contact with COCONUT. Is web.py still running in the terminal?", true);
+    return { error: String(error) };
+  } finally {
+    setBusy(false);
+  }
+}
+
+// Disable every button while a request runs, so nothing gets clicked twice.
+function setBusy(value) {
+  busy = value;
+  document.querySelectorAll("button").forEach(button => {
+    if (value) button.disabled = true;
+    else button.disabled = button.dataset.locked === "true";
   });
 }
 
-go.onclick = async () => {
-  go.disabled = true;
-  setStatus("Searching... this can take a minute.");
-  const result = await send("/search", { mode: mode.value, query: query.value, search: search.value });
-  if (!result.error) setStatus(`${result.items.length} suggestions. Click Play to listen.`);
-  go.disabled = false;
+function setStatus(text, isError = false, spinning = false) {
+  const status = $("status");
+  status.replaceChildren();
+  if (spinning) status.append(el("span", "spinner"));
+  status.append(text);
+  status.className = isError ? "error" : "";
+}
+
+// ---- Small helpers ----------------------------------------------------------
+
+// el("p", "class", child, ...). Strings become text, never HTML.
+function el(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children.filter(child => child !== null && child !== undefined && child !== ""));
+  return node;
+}
+
+function link(text, href) {
+  const a = el("a", "", text);
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noopener";
+  return a;
+}
+
+// 151.3 -> "2:31"
+function clock(seconds) {
+  const s = Math.round(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+// "2:31" or "151" -> 151 seconds; "" -> "" (= end of song)
+function parseTime(text) {
+  text = text.trim();
+  if (!text) return "";
+  const parts = text.split(":").map(Number);
+  if (parts.some(Number.isNaN)) return NaN;
+  return parts.length === 2 ? parts[0] * 60 + parts[1] : parts[0];
+}
+
+// "http://creativecommons.org/licenses/by-nc/4.0/" -> "CC BY-NC 4.0"
+function licenseName(url) {
+  if (/publicdomain\/zero/.test(url)) return "CC0";
+  const match = url.match(/licenses\/([a-z-]+)\/([\d.]+)/);
+  return match ? `CC ${match[1].toUpperCase()} ${match[2]}` : "license";
+}
+
+// ---- Rendering --------------------------------------------------------------
+
+function showCheck(check) {
+  const box = $("audacity");
+  box.className = check.ok ? "ok" : "bad";
+  box.querySelector(".text").textContent = check.ok
+    ? `${check.message} (${clock(check.start)}–${clock(check.end)})`
+    : `Audacity not ready: ${check.message}`;
+}
+
+function showSummary(summary) {
+  const box = $("summary");
+  box.hidden = !summary;
+  if (!summary) return;
+  songEnd = summary.song_end;
+  const idea = summary.idea || {};
+  const source = idea.mode ? `AI idea (${idea.mode})` : "Your description";
+  box.replaceChildren(
+    el("h2", "", "Why these suggestions"),
+    el("p", "", el("strong", "", `${source}: `), idea.description || ""),
+    el("p", "", el("strong", "", "Searched Freesound for: "), `“${idea.search || ""}”`),
+    idea.reason ? el("p", "", el("strong", "", `Suggested ${idea.effect}: `), idea.reason) : null,
+    el("div", "facts",
+      el("span", "", `Selection: ${summary.duration} s from ${clock(summary.start)}`),
+      el("span", "", `Tempo: ${summary.bpm ? summary.bpm + " BPM" : "not detected"}`),
+      el("span", "", `Repeat loop: ${summary.loop}`)),
+  );
+}
+
+function sampleDetails(info) {
+  const parts = [];
+  if (info.clap !== null) parts.push(`CLAP match ${info.clap}`);
+  parts.push(info.speed !== null ? `${info.bpm} BPM → stretched ${info.speed}×` : "original speed");
+  const details = el("div", "details", parts.join(" · "));
+  if (info.author) {
+    details.append(" · by ", info.url ? link(info.author, info.url) : info.author);
+    if (info.license) details.append(" · ", link(licenseName(info.license), info.license));
+  }
+  return details;
+}
+
+function repeatControls(index) {
+  const until = el("input");
+  until.placeholder = songEnd ? `song end (${clock(songEnd)})` : "song end";
+  until.title = "Minutes:seconds (1:30) or seconds (90). Leave empty for the end of the song.";
+  const every = el("select");
+  every.append(new Option("every loop", "1"), new Option("every other loop", "2"));
+  const button = el("button", "", "Repeat");
+  const run = () => {
+    const value = parseTime(until.value);
+    if (Number.isNaN(value)) return setStatus("Type the end time as 1:30 or 90.", true);
+    send("/repeat", { index, until: value, every: every.value },
+         `Repeated suggestion ${index + 1}. Press the spacebar in Audacity to listen.`);
+  };
+  button.onclick = run;
+  until.onkeydown = event => { if (event.key === "Enter") run(); };
+  return el("div", "repeat", "Repeat on the beat until", until, every, button);
+}
+
+function showItems(items) {
+  const list = $("list");
+  list.replaceChildren();
+  $("controls").hidden = items.length === 0;
+  items.forEach((item, index) => {
+    const finished = item.status === "kept" || item.status === "discarded";
+    const top = el("div", "top",
+      el("span", "name", `${index + 1}. ${item.label}`),
+      el("span", "state", LABELS[item.status]));
+    for (const [text, path] of [["▶ Play", "/play"], ["Keep", "/keep"], ["Discard", "/discard"]]) {
+      const button = el("button", "", text);
+      button.dataset.locked = String(finished);
+      button.disabled = finished;
+      button.onclick = () => send(path, { index }, path === "/play"
+        ? `Playing suggestion ${index + 1} in Audacity.`
+        : `${text}: suggestion ${index + 1}`);
+      top.append(button);
+    }
+    const info = item.info || {};
+    list.append(el("div", "item " + item.status,
+      top,
+      info.kind === "sample" ? sampleDetails(info) : null,
+      info.kind === "effect" ? el("div", "details", `Fade on your selection: ${info.reason}`) : null,
+      item.note ? el("div", "note", item.note) : null,
+      item.repeatable ? repeatControls(index) : null));
+  });
+}
+
+// ---- Actions ----------------------------------------------------------------
+
+async function runSearch() {
+  if (busy) return;
+  const started = Date.now();
+  const stage = $("mode").value ? "AI idea → Freesound → CLAP ranking → tempo fitting"
+                                : "Freesound → CLAP ranking → tempo fitting";
+  const tick = () => setStatus(`Searching… ${Math.round((Date.now() - started) / 1000)} s  (${stage})`,
+                               false, true);
+  tick();
+  const timer = setInterval(tick, 1000);
+  const result = await send("/search", { mode: $("mode").value, query: $("query").value, search: $("search").value });
+  clearInterval(timer);
+  if (!result.error) {
+    setStatus(result.items.length
+      ? `${result.items.length} suggestions. Click ▶ Play to hear one in your song.`
+      : "No playable samples found. Try other search words.", !result.items.length);
+  }
+  send("/check");  // refresh the selection display
+}
+
+$("go").onclick = runSearch;
+for (const id of ["query", "search"]) {
+  $(id).onkeydown = event => { if (event.key === "Enter") runSearch(); };
+}
+$("recheck").onclick = () => send("/check");
+$("stop").onclick = () => send("/stop", {}, "Playback stopped.");
+$("done").onclick = () => send("/done", {}, "Done. Save your project in Audacity (Ctrl+S) to keep your edits.");
+
+$("mode").onchange = () => {
+  $("ownFields").hidden = $("mode").value !== "";  // the AI writes these itself
+  $("modeHelp").textContent = MODE_HELP[$("mode").value];
 };
 
-mode.onchange = () => {
-  query.disabled = search.disabled = mode.value !== "";  // the AI writes these itself
-};
+send("/check");  // show the Audacity connection as soon as the page opens
 </script>
 </body>
 </html>

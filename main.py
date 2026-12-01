@@ -78,24 +78,44 @@ def search_freesound(query, token, limit):
     """Return the raw Freesound search results (1 to 30 second sounds)."""
     import requests
 
-    try:
-        response = requests.get(
-            "https://freesound.org/apiv2/search/",
-            headers={"Authorization": f"Token {token}"},
-            params={
-                "query": query,
-                "fields": "id,name,url,username,license,previews",
-                "filter": "duration:[1 TO 30]",
-                "page_size": limit,
-            },
-            timeout=20,
-        )
+    base = {
+        "query": query,
+        "fields": "id,name,url,username,license,previews,duration",
+        "page_size": limit,
+    }
+    # Freesound has changed its search endpoint over time; on a 400 Bad Request
+    # fall back to the older endpoint and, last resort, drop the duration filter.
+    attempts = [
+        ("https://freesound.org/apiv2/search/", {**base, "filter": "duration:[1 TO 30]"}),
+        ("https://freesound.org/apiv2/search/text/", {**base, "filter": "duration:[1 TO 30]"}),
+        ("https://freesound.org/apiv2/search/", base),
+    ]
+    detail = ""
+    for url, params in attempts:
+        try:
+            response = requests.get(
+                url,
+                headers={"Authorization": f"Token {token}"},
+                params=params,
+                timeout=20,
+            )
+        except requests.RequestException as exc:
+            raise ValueError(f"Freesound search failed: {exc}") from exc
         if response.status_code in (401, 403):
             raise ValueError("Freesound rejected FREESOUND_API_KEY.")
-        response.raise_for_status()
-        return response.json()["results"]
-    except (requests.RequestException, KeyError) as exc:
-        raise ValueError(f"Freesound search failed: {exc}") from exc
+        if response.status_code == 400:
+            detail = response.text.strip()[:300]
+            continue
+        try:
+            response.raise_for_status()
+            results = response.json()["results"]
+        except (requests.RequestException, KeyError, ValueError) as exc:
+            raise ValueError(f"Freesound search failed: {exc}") from exc
+        if "filter" not in params:
+            # Filter was dropped, so enforce the 1-30 s range locally when possible.
+            results = [r for r in results if 1 <= r.get("duration", 1) <= 30]
+        return results
+    raise ValueError(f"Freesound search failed (400 Bad Request): {detail}")
 
 
 def freesound_candidates(query, token, directory, limit):
@@ -283,8 +303,35 @@ def prepare_candidates(candidates, description, target, output, limit, use_clap)
         if candidate.url:
             print(f"   {candidate.author} | {candidate.url} | {candidate.license}")
 
-        suggestions.append((candidate.name, sample_preview, output_path))
+        # Details for the web page: why this sample, and who made it.
+        info = {
+            "kind": "sample",
+            "clap": round(score, 2) if score is not None else None,
+            "bpm": round(bpm, 1) if bpm else None,
+            "speed": round(speed, 3) if speed is not None else None,
+            "author": candidate.author,
+            "url": candidate.url,
+            "license": candidate.license,
+        }
+        suggestions.append((candidate.name, sample_preview, output_path, info))
     return suggestions
+
+
+def loop_length(analysis, beats_per_bar=4):
+    """Longest whole number of bars (or beats) that fits in the selection.
+
+    Repeating a loop of exactly N bars keeps every copy on the beat grid; repeating
+    the raw selection length would drift out of time. Assumes 4/4 by default.
+    Returns (seconds, description).
+    """
+    if not analysis.bpm:
+        return analysis.duration, "whole selection (no tempo detected)"
+    beat = 60 / analysis.bpm
+    bars = int(analysis.duration / (beat * beats_per_bar) + 1e-6)
+    if bars:
+        return bars * beats_per_bar * beat, f"{bars} bar{'s' if bars > 1 else ''}"
+    beats = max(1, int(analysis.duration / beat + 1e-6))
+    return beats * beat, f"{beats} beat{'s' if beats > 1 else ''}"
 
 OLLAMA_MODEL = "qwen2.5:3b"
 OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat"
@@ -480,7 +527,8 @@ def main():
             if not args.output:
                 if idea:
                     effect = idea["effect"]
-                    suggestions.append((effect, effect_preview, effect))
+                    suggestions.append((effect, effect_preview, effect,
+                                        {"kind": "effect", "reason": idea["effect_reason"]}))
                     print(f"{len(suggestions)}. {effect} (suggested fade)")
                 with AudacityPipe() as pipe:
                     if Selection.capture(pipe) != selection:

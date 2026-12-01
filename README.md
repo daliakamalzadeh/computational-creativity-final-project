@@ -51,4 +51,8 @@ Set the Freesound key as above, highlight a section in Audacity, and run:
 py -3.12 .\web.py
 ```
 
-Your browser opens the COCONUT page. Choose your own description or an AI mode, click **Search**, and use **Play**, **Keep** and **Discard** on each result. Click **Done** when you are finished, and press **Ctrl+C** in the terminal to stop the page.
+Your browser opens the COCONUT page. Choose your own description or an AI mode, click **Search**, and use **Play**, **Keep** and **Discard** on each result. The **Why these suggestions** box shows the description and search words that were used, the detected tempo and, in AI modes, the reason for the suggested fade. Each sample shows its CLAP match score, how much it was stretched, and its Freesound author and license.
+
+After you **Keep** a sample you can **Repeat** it over the rest of the song. COCONUT shortens the loop to whole bars (4/4) so every copy stays on the beat. Enter an end time, or leave it empty for the end of the song, and choose *every loop* or *every other loop*. Repeating again replaces the earlier repeats.
+
+Click **Done** when you are finished, and press **Ctrl+C** in the terminal to stop the page.

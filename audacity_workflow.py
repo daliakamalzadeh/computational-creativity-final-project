@@ -152,14 +152,20 @@ def sample_preview(pipe, selection, path):
                 return index
         raise AudacityError("The preview track could not be found in this project.")
 
+    # Name for a kept track. The short id keeps it unique, so a later repeat
+    # finds this track even when earlier searches kept tracks with the same stem.
+    kept_name = f"{path.stem} {marker[-4:]}"
+
     def finish(keep):
+        """Keep (rename) or remove the preview track. Returns the kept track's name."""
         track = find_track()
         pipe.command(f"Select: Track={track} TrackCount=1 Mode=Set")
         if keep:
-            pipe.command(f"SetTrack: Name={quote(path.stem)}")  # give it a proper name
+            pipe.command(f"SetTrack: Name={quote(kept_name)}")  # give it a proper name
         else:
             pipe.command("RemoveTracks:")
         selection.restore(pipe)
+        return kept_name if keep else None
 
     if not path.is_file():
         raise AudacityError(f"Sample file does not exist: {path}")
@@ -208,6 +214,62 @@ def effect_preview(pipe, selection, effect):
     return finish
 
 
+def repeat_track(pipe, selection, track_name, loop, until, every=1):
+    """Repeat the first `loop` seconds of a kept sample track until `until` seconds.
+
+    The sample starts at the selection start. `every=2` leaves one loop of silence
+    between repeats. Running it again first trims the track back to a single loop,
+    so a new end point or pattern replaces the earlier repeats.
+    Returns the number of copies pasted after the original.
+    """
+    tracks = pipe.info("Tracks")
+    matches = [index for index, track in enumerate(tracks) if track["name"] == track_name]
+    if not matches:
+        raise AudacityError(f"Track '{track_name}' is no longer in the project.")
+    index = matches[0]
+    start, loop_end = selection.start, selection.start + loop
+
+    def select(begin, end):
+        pipe.command(f"SelectTime: Start={begin} End={end} RelativeTo=ProjectStart")
+        pipe.command(f"Select: Track={index} TrackCount=1 Mode=Set")
+
+    def track_end():
+        return pipe.info("Tracks")[index].get("end", loop_end)
+
+    # 1. Trim everything after the first loop (also earlier repeats).
+    if track_end() > loop_end + 1e-3:
+        select(loop_end, track_end())
+        pipe.command("Delete:")
+
+    # 2. A 10 ms fade at the loop end prevents a click where copies meet.
+    select(max(start, loop_end - 0.01), loop_end)
+    pipe.command("FadeOut:")
+
+    # 3. Copy one loop and paste it at every loop position up to `until`.
+    select(start, loop_end)
+    pipe.command("Copy:")
+    copies = 0
+    position = start + every * loop
+    while position < until - 1e-3:
+        select(position, position)
+        pipe.command("Paste:")
+        copies += 1
+        position += every * loop
+
+    # 4. Cut off whatever the last copy pasted beyond `until`.
+    if copies and track_end() > until + 1e-3:
+        select(until, track_end())
+        pipe.command("Delete:")
+
+    selection.restore(pipe)
+    return copies
+
+
+def song_end(pipe):
+    """End time of the last audio in the project, in seconds."""
+    return max((track.get("end", 0) for track in pipe.info("Tracks")), default=0)
+
+
 def ask_decision(count):
     """Prompt until the user gives a valid answer: a number, previous, keep or quit."""
     while True:
@@ -224,7 +286,7 @@ def audition(pipe, selection, candidates):
 
     index = 0
     while True:
-        label, preview, value = candidates[index]
+        label, preview, value = candidates[index][:3]  # a 4th item may hold details
         print(f"Preview {index + 1}: {label}")
         finish = preview(pipe, selection, value)
         decision = "quit"  # if anything interrupts the prompt, undo the preview
