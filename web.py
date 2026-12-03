@@ -9,14 +9,21 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from audacity_workflow import AudacityError, AudacityPipe, Selection, effect_preview
-from main import analyze_audio, generate_suggestion, search_and_prepare
-
+from main import (
+    CREATIVITY_MODES,
+    analyze_audio,
+    generate_effect_suggestion,
+    generate_suggestion,
+    search_and_prepare,
+)
 PORT = 8000
 PAGE = Path(__file__).with_name("web.html")
 
 # What is being reviewed right now. The server handles one request at a time.
-state = {"pipe": None, "temp": None, "selection": None, "suggestions": [], "status": [],
-         "active": None, "finish": None}
+state = {
+    "pipe": None, "temp": None, "selection": None, "suggestions": [], "status": [],
+    "active": None, "finish": None, "reply": "", "idea": None, "analysis": None,
+}
 
 
 def close_preview(keep=False):
@@ -35,7 +42,6 @@ def show(index):
         state["finish"] = preview(state["pipe"], state["selection"], value)
         state["active"] = index
 
-
 def end_review():
     try:
         if state["pipe"]:
@@ -45,47 +51,92 @@ def end_review():
             state["pipe"].__exit__(None, None, None)
         if state["temp"]:
             state["temp"].cleanup()
-        state.update(pipe=None, temp=None, suggestions=[], status=[], active=None, finish=None)
+        state.update(
+            pipe=None, temp=None, suggestions=[], status=[],
+            active=None, finish=None, reply="", idea=None, analysis=None,
+        )
 
-
-def search(query, words, mode):
+def search(query, mode, kind, provider="openai", song_context=""):
     import librosa
 
     end_review()
+    if kind not in ("loop", "one-shot", "effect"):
+        raise ValueError("Choose Loop, One-Shot, or Effect before running.")
+    if mode not in CREATIVITY_MODES:
+        raise ValueError("Choose either Conventional or Experimental creativity mode.")
+    if not query:
+        raise ValueError("Please enter a prompt describing your wish.")
+
     token = os.environ.get("FREESOUND_API_KEY", "").strip()
-    if not token:
+    if kind != "effect" and not token:
         raise ValueError("Set FREESOUND_API_KEY in the terminal before starting web.py.")
-    if not mode and not query:
-        raise ValueError("Type a description of the sound you want.")
 
     state["temp"] = TemporaryDirectory()
     temp = Path(state["temp"].name)
+    capture_kind = "loop" if kind == "effect" else kind
     with AudacityPipe() as pipe:
-        selection = Selection.capture(pipe)
+        selection = Selection.capture(pipe, kind=capture_kind)
         source = selection.export(pipe, temp / "selection.wav")
     audio, sample_rate = librosa.load(source, sr=None, mono=False)
     analysis = analyze_audio(audio, sample_rate)
+    state["analysis"] = {
+        "duration": round(analysis.duration, 2),
+        "bpm": round(analysis.bpm, 1) if analysis.bpm else None,
+        "brightness": analysis.brightness,
+        "energy": analysis.energy,
+    }
+    print(f"Librosa analysis: {json.dumps(state['analysis'])}")
 
-    idea = generate_suggestion(analysis, mode) if mode else None
-    if idea:
-        query, words = idea["description"], idea["search_terms"]
-        print(f"AI idea: {query}")
+    if kind == "effect":
+        idea = generate_effect_suggestion(
+            analysis, mode, user_prompt=query, song_context=song_context, provider=provider
+        )
+        state["idea"] = idea
+        state["reply"] = idea["reply"]
+        print(f"AI effect: {idea['effect']} — {idea['reason']}")
+        suggestions = [(f"{idea['effect']} ({idea['reason']})", effect_preview, idea["effect"])]
+    else:
+        idea = generate_suggestion(
+            analysis, mode, kind=kind, user_prompt=query, song_context=song_context, provider=provider
+        )
+        state["idea"] = idea
+        state["reply"] = idea["reply"]
+        print(f"Freesound query: '{idea['search_terms']}'")
+        print(f"CLAP target: '{idea['description']}'")
 
-    args = SimpleNamespace(mode=mode, token=token, pool=12, limit=3, skip_clap=False, output=None)
-    suggestions = search_and_prepare(words or query, query, analysis, args, temp, temp)
-    if idea:
-        suggestions.append((idea["effect"], effect_preview, idea["effect"]))
+        a_start, _ = selection.analysis_bounds
+        args = SimpleNamespace(
+            mode=mode, kind=kind, token=token, pool=20, limit=3,
+            skip_clap=False, output=None,
+            selection_start=selection.start, analysis_start=a_start,
+        )
+        suggestions = search_and_prepare(
+            idea["search_terms"],
+            idea["description"],
+            analysis,
+            args,
+            temp,
+            temp,
+            selection_start=selection.start,
+            analysis_start=a_start,
+            kind=kind,
+        )
 
     state["pipe"] = AudacityPipe().__enter__()
-    if Selection.capture(state["pipe"]) != selection:
-        raise AudacityError("The Audacity selection changed. Search again.")
+    if Selection.capture(state["pipe"], kind=capture_kind) != selection:
+        raise AudacityError("The Audacity selection changed. Run again.")
     state.update(selection=selection, suggestions=suggestions, status=["open"] * len(suggestions))
-
 
 def act(path, data):
     index = data.get("index")
     if path == "/search":
-        search(data.get("query", "").strip(), data.get("search", "").strip(), data.get("mode") or None)
+        search(
+            data.get("query", "").strip(),
+            data.get("mode", "conventional").strip(),
+            data.get("kind", "loop").strip(),
+            data.get("provider", "openai").strip(),
+            data.get("song_context", "").strip(),
+        )
     elif path == "/play":
         show(index)
         state["pipe"].command("Stop:")
@@ -116,6 +167,9 @@ class Handler(BaseHTTPRequestHandler):
                 act(self.path, data)
         except Exception as exc:  # show every problem on the page
             result["error"] = str(exc) or type(exc).__name__
+        result["reply"] = state["reply"]
+        result["idea"] = state["idea"]
+        result["analysis"] = state["analysis"]
         result["log"] = log.getvalue()
         result["items"] = [
             {"label": label, "status": "active" if index == state["active"] else state["status"][index]}

@@ -2,105 +2,613 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>COCONUT</title>
+<title>COCONUT — Producer Contact Book</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #222; }
-  label { display: block; margin-top: 0.8rem; font-weight: 600; }
-  input, select { width: 100%; padding: 0.5rem; font-size: 1rem; box-sizing: border-box; }
-  button { padding: 0.45rem 0.9rem; font-size: 0.95rem; cursor: pointer; }
-  #status { margin: 1rem 0; color: #555; }
-  #status.error { color: #c01c28; }
-  .item { display: flex; align-items: center; gap: 0.5rem; border: 1px solid #ddd; border-radius: 8px;
-          padding: 0.6rem 0.8rem; margin-bottom: 0.5rem; }
-  .item .name { flex: 1; }
-  .item .state { width: 6.5rem; text-align: right; color: #777; font-size: 0.9rem; }
-  .item.active { border-color: #1a5fb4; }
-  .item.kept { background: #eef8f0; }
+  :root {
+    --bg: #f3f5f9;
+    --panel: #ffffff;
+    --border: #dde2ec;
+    --primary: #1a5fb4;
+    --primary-soft: #e8f0fe;
+    --exp: #7c3aed;
+    --exp-soft: #f3e8ff;
+    --text: #1e2430;
+    --muted: #647084;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    max-width: 840px;
+    margin: 1.5rem auto;
+    padding: 0 1rem;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+    gap: 1rem;
+  }
+  .brand h1 { margin: 0; font-size: 1.35rem; letter-spacing: -0.01em; }
+  .brand p { margin: 0.15rem 0 0; font-size: 0.85rem; color: var(--muted); }
+
+  .tabs { display: flex; gap: 0.4rem; background: #e4e8f0; padding: 0.25rem; border-radius: 10px; }
+  .tab-btn {
+    border: none; background: transparent; padding: 0.45rem 0.9rem; border-radius: 8px;
+    font-weight: 600; color: var(--muted); cursor: pointer;
+  }
+  .tab-btn.active { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+
+  /* Contact Book */
+  .section-label {
+    display: block; font-size: 0.78rem; font-weight: 700; color: var(--muted);
+    margin-bottom: 0.45rem; text-transform: uppercase; letter-spacing: 0.04em;
+  }
+  .contacts-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+  }
+  .contact-card {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    text-align: left;
+    background: var(--panel);
+    border: 2px solid var(--border);
+    border-radius: 14px;
+    padding: 0.85rem 1rem;
+    cursor: pointer;
+    transition: transform 0.1s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .contact-card:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,0.06); }
+  .contact-card.selected.conventional {
+    border-color: var(--primary);
+    background: linear-gradient(135deg, #ffffff 55%, var(--primary-soft) 100%);
+    box-shadow: 0 3px 10px rgba(26, 95, 180, 0.14);
+  }
+  .contact-card.selected.experimental {
+    border-color: var(--exp);
+    background: linear-gradient(135deg, #ffffff 55%, var(--exp-soft) 100%);
+    box-shadow: 0 3px 10px rgba(124, 58, 237, 0.16);
+  }
+  .contact-info { flex: 1; min-width: 0; }
+  .contact-top { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
+  .contact-name { font-weight: 800; font-size: 0.98rem; color: var(--text); }
+  .contact-bio { margin: 0.25rem 0 0; font-size: 0.85rem; color: var(--muted); font-style: italic; }
+  .status-dot {
+    font-size: 0.7rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px;
+    background: #eef1f6; color: var(--muted); white-space: nowrap;
+  }
+  .selected.conventional .status-dot { background: var(--primary); color: #fff; }
+  .selected.experimental .status-dot { background: var(--exp); color: #fff; }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 0.9rem 1rem;
+    margin-bottom: 1rem;
+  }
+  input, select {
+    width: 100%; padding: 0.55rem 0.7rem; font-size: 0.95rem;
+    border: 1px solid var(--border); border-radius: 8px; background: #fff;
+  }
+
+  /* Chat thread */
+  .chat-feed {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-height: 260px;
+    max-height: 480px;
+    overflow-y: auto;
+    padding: 1rem;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin-bottom: 0.9rem;
+  }
+  .msg-row { display: flex; gap: 0.75rem; align-items: flex-start; }
+  .msg-row.user { justify-content: flex-end; }
+  .avatar {
+    width: 48px; height: 48px; border-radius: 50%; flex-shrink: 0;
+    background: #182032; display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.14);
+  }
+  .avatar.experimental { background: #261447; }
+  .bubble {
+    max-width: 82%;
+    padding: 0.8rem 1rem;
+    border-radius: 14px;
+    line-height: 1.45;
+    font-size: 0.96rem;
+  }
+  .msg-row.user .bubble {
+    background: var(--primary);
+    color: #fff;
+    border-bottom-right-radius: 4px;
+  }
+  .msg-row.dj .bubble {
+    background: #f8f9fc;
+    border: 1px solid var(--border);
+    border-bottom-left-radius: 4px;
+    width: 100%;
+  }
+  .meta-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.45rem; }
+  .tag {
+    font-size: 0.74rem; font-weight: 600; padding: 0.15rem 0.5rem; border-radius: 999px;
+    background: #e9edf5; color: #394456;
+  }
+  .tag.conventional { background: var(--primary-soft); color: var(--primary); }
+  .tag.experimental { background: var(--exp-soft); color: var(--exp); }
+  .user .tag { background: rgba(255,255,255,0.2); color: #fff; }
+
+  .dj-reply { margin: 0.2rem 0 0.6rem; font-size: 0.98rem; }
+  .error-note { color: #c01c28; font-size: 0.88rem; margin-top: 0.4rem; font-weight: 500; }
+
+  /* Audition items inside DJ bubble */
+  .items { display: flex; flex-direction: column; gap: 0.45rem; margin-top: 0.6rem; }
+  .item {
+    display: flex; align-items: center; gap: 0.45rem; background: #fff;
+    border: 1px solid var(--border); border-radius: 8px; padding: 0.5rem 0.7rem;
+  }
+  .item .name { flex: 1; font-size: 0.9rem; font-weight: 500; }
+  .item .state { font-size: 0.8rem; color: var(--muted); min-width: 4.8rem; text-align: right; }
+  .item.active { border-color: var(--primary); background: #f4f8ff; }
+  .item.kept { background: #eef8f0; border-color: #8fd19e; }
   .item.discarded { opacity: 0.5; }
-  pre { background: #f5f5f5; padding: 0.8rem; white-space: pre-wrap; font-size: 0.85rem; }
+
+  button {
+    padding: 0.4rem 0.75rem; font-size: 0.88rem; border-radius: 7px;
+    border: 1px solid var(--border); background: #fff; cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: #f0f3f8; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .audition-bar { display: flex; gap: 0.5rem; margin-top: 0.65rem; }
+
+  /* Collapsible system log */
+  details.sys-log {
+    margin-top: 0.65rem;
+    border-top: 1px dashed var(--border);
+    padding-top: 0.45rem;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+  details.sys-log summary { cursor: pointer; font-weight: 600; user-select: none; }
+  details.sys-log pre {
+    background: #161b26; color: #d6deeb; padding: 0.65rem; border-radius: 8px;
+    white-space: pre-wrap; margin: 0.45rem 0 0; font-size: 0.8rem;
+  }
+
+  /* Composer */
+  .composer-controls { display: grid; grid-template-columns: 2.3fr 1fr; gap: 0.6rem; margin-bottom: 0.6rem; }
+  .kind-group { display: flex; gap: 0.35rem; }
+  .kind-btn { flex: 1; font-weight: 600; font-size: 0.85rem; padding: 0.45rem 0.5rem; }
+  .kind-btn.selected { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .composer-row { display: flex; gap: 0.5rem; }
+  .composer-row input { flex: 1; }
+  #go {
+    background: var(--primary); color: #fff; border-color: var(--primary);
+    font-weight: 600; padding: 0.55rem 1.2rem; white-space: nowrap;
+  }
+  #go.experimental-btn { background: var(--exp); border-color: var(--exp); }
+  #go:hover:not(:disabled) { filter: brightness(0.92); }
+  #status { margin-top: 0.45rem; font-size: 0.86rem; color: var(--muted); }
+  #status.error { color: #c01c28; }
+
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<h1>COCONUT</h1>
-<p>Highlight 5–10 seconds in Audacity, describe a sound and click Search.</p>
 
-<label for="mode">Idea</label>
-<select id="mode">
-  <option value="">My own description</option>
-  <option value="conventional">AI: conventional</option>
-  <option value="experimental">AI: experimental</option>
-</select>
-<label for="query">Description</label>
-<input id="query" value="A short, dry shaker loop with steady eighth notes">
-<label for="search">Freesound search words (optional)</label>
-<input id="search" value="shaker loop">
-<p><button id="go">Search</button></p>
+<header>
+  <div class="brand">
+    <h1>COCONUT Studio</h1>
+    <p>Pick a co-creative DJ contact, highlight audio in Audacity, and jam together</p>
+  </div>
+  <div class="tabs">
+    <button type="button" class="tab-btn active" data-tab="chat">Studio Chat</button>
+    <button type="button" class="tab-btn" data-tab="history">History (<span id="hist-count">0</span>)</button>
+  </div>
+</header>
 
-<div id="status"></div>
-<div id="list"></div>
-<p id="controls" hidden>
-  <button onclick="send('/stop')">Stop playback</button>
-  <button onclick="send('/done', {}, 'Done. Save your project in Audacity.')">Done</button>
-</p>
-<pre id="log" hidden></pre>
+<!-- PRODUCER CONTACT BOOK -->
+<span class="section-label">Producer Contact Book — Choose Your Co-Creator</span>
+<div class="contacts-grid">
+  <button type="button" class="contact-card conventional selected" data-mode="conventional">
+    <div class="avatar conventional" aria-hidden="true">
+      <svg width="34" height="34" viewBox="0 0 36 36" fill="none">
+        <path d="M6 20C6 13.3726 11.3726 8 18 8C24.6274 8 30 13.3726 30 20" stroke="#38BDF8" stroke-width="2.6" stroke-linecap="round"/>
+        <rect x="4" y="18" width="4.5" height="8.5" rx="2.2" fill="#38BDF8"/>
+        <rect x="27.5" y="18" width="4.5" height="8.5" rx="2.2" fill="#38BDF8"/>
+        <rect x="9.5" y="13" width="17" height="15" rx="4.5" fill="#E2E8F0"/>
+        <rect x="11.5" y="16" width="13" height="5.5" rx="2.5" fill="#0F172A"/>
+        <circle cx="15" cy="18.8" r="1.5" fill="#38BDF8"/>
+        <circle cx="21" cy="18.8" r="1.5" fill="#38BDF8"/>
+        <path d="M14.5 24.5Q18 26.5 21.5 24.5" stroke="#0F172A" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <div class="contact-info">
+      <div class="contact-top">
+        <span class="contact-name">DJ COCONUT</span>
+        <span class="status-dot">In Studio</span>
+      </div>
+      <p class="contact-bio">"Feeling the flow and making beats!"</p>
+    </div>
+  </button>
+
+  <button type="button" class="contact-card experimental" data-mode="experimental">
+    <div class="avatar experimental" aria-hidden="true">
+      <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
+        <!-- Jaunty Top Hat -->
+        <g transform="rotate(-10 18 9)">
+          <rect x="12" y="2.5" width="12" height="8.5" rx="1.5" fill="#A855F7" stroke="#F3E8FF" stroke-width="1"/>
+          <rect x="12" y="8.2" width="12" height="2" fill="#FACC15"/>
+          <rect x="8.5" y="10.2" width="19" height="2.4" rx="1.2" fill="#9333EA" stroke="#F3E8FF" stroke-width="0.9"/>
+        </g>
+        <!-- Headphones -->
+        <rect x="4" y="18.5" width="4.5" height="8.5" rx="2.2" fill="#F472B6"/>
+        <rect x="27.5" y="18.5" width="4.5" height="8.5" rx="2.2" fill="#F472B6"/>
+        <!-- Head -->
+        <rect x="9.5" y="13.5" width="17" height="15.5" rx="4.5" fill="#F3E8FF"/>
+        <!-- Silly mismatched eyes -->
+        <circle cx="14.5" cy="19" r="3" fill="#0F172A"/>
+        <circle cx="15.2" cy="18.3" r="1.1" fill="#FACC15"/>
+        <circle cx="21.5" cy="19" r="2.6" fill="#0F172A"/>
+        <path d="M20.2 19C20.2 18.2 21.5 17.8 22.3 18.5C22.9 19.1 22.2 20.3 21.1 20.1" stroke="#38BDF8" stroke-width="1.2" stroke-linecap="round"/>
+        <!-- Grin + Tongue sticking out -->
+        <path d="M13.5 24H22.5" stroke="#0F172A" stroke-width="2" stroke-linecap="round"/>
+        <path d="M17.5 24.2V28.2C17.5 29.7 21 29.7 21 28.2V24.2Z" fill="#FB7185" stroke="#BE123C" stroke-width="0.9"/>
+        <line x1="19.25" y1="24.5" x2="19.25" y2="27.8" stroke="#BE123C" stroke-width="0.8" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <div class="contact-info">
+      <div class="contact-top">
+        <span class="contact-name">DJ TOTALLY COCONUTS</span>
+        <span class="status-dot">Standby</span>
+      </div>
+      <p class="contact-bio">"Adding some madness to the method muhaha"</p>
+    </div>
+  </button>
+</div>
+
+<div class="card">
+  <label class="section-label" for="vibe">Overall Track / Project Vibe (persists across turns)</label>
+  <input id="vibe" placeholder="e.g. Driving 126 BPM dark warehouse techno track, minimal and hypnotic">
+</div>
+
+<!-- TAB 1: STUDIO CHAT -->
+<section id="tab-chat">
+  <div id="chat-feed" class="chat-feed">
+    <div class="msg-row dj">
+      <div class="avatar conventional" aria-hidden="true">
+        <svg width="32" height="32" viewBox="0 0 36 36" fill="none">
+          <path d="M6 20C6 13.3726 11.3726 8 18 8C24.6274 8 30 13.3726 30 20" stroke="#38BDF8" stroke-width="2.6" stroke-linecap="round"/>
+          <rect x="4" y="18" width="4.5" height="8.5" rx="2.2" fill="#38BDF8"/>
+          <rect x="27.5" y="18" width="4.5" height="8.5" rx="2.2" fill="#38BDF8"/>
+          <rect x="9.5" y="13" width="17" height="15" rx="4.5" fill="#E2E8F0"/>
+          <rect x="11.5" y="16" width="13" height="5.5" rx="2.5" fill="#0F172A"/>
+          <circle cx="15" cy="18.8" r="1.5" fill="#38BDF8"/>
+          <circle cx="21" cy="18.8" r="1.5" fill="#38BDF8"/>
+          <path d="M14.5 24.5Q18 26.5 21.5 24.5" stroke="#0F172A" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="bubble">
+        <p class="dj-reply">Hey! Pick a producer from the contact book above, highlight a section of audio in Audacity, and tell me what layer or effect you want to try.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="composer-controls">
+      <div class="kind-group">
+        <button type="button" class="kind-btn selected" data-kind="loop">Loop (selection)</button>
+        <button type="button" class="kind-btn" data-kind="one-shot">One-Shot (start)</button>
+        <button type="button" class="kind-btn" data-kind="effect">Effect (clip)</button>
+      </div>
+      <select id="provider" title="AI Provider">
+        <option value="openai" selected>OpenAI</option>
+        <option value="ollama">Ollama</option>
+      </select>
+    </div>
+    <div class="composer-row">
+      <input id="query" placeholder="e.g. a cool exciting, high-pitch electric guitar">
+      <button id="go">Ask DJ COCONUT</button>
+    </div>
+    <div id="status"></div>
+  </div>
+</section>
+
+<!-- TAB 2: HISTORY -->
+<section id="tab-history" hidden>
+  <div id="history-list">
+    <div class="card" style="color: var(--muted);">No past turns yet. Your completed sessions will appear here.</div>
+  </div>
+</section>
 
 <script>
-const [mode, query, search, go, status, list, controls, log] =
-  ["mode", "query", "search", "go", "status", "list", "controls", "log"].map(id => document.getElementById(id));
+const [vibe, provider, query, go, status, chatFeed, historyList, histCount] =
+  ["vibe", "provider", "query", "go", "status", "chat-feed", "history-list", "hist-count"]
+  .map(id => document.getElementById(id));
+
+const contactCards = [...document.querySelectorAll(".contact-card")];
+const kindButtons = [...document.querySelectorAll(".kind-btn")];
+const tabButtons = [...document.querySelectorAll(".tab-btn")];
 const LABELS = { open: "", active: "In Audacity", kept: "Kept", discarded: "Discarded" };
 
-async function send(path, body = {}, message = "") {
-  const response = await fetch(path, { method: "POST", body: JSON.stringify(body) });
-  const result = await response.json();
-  setStatus(result.error || message, Boolean(result.error));
-  showItems(result.items);
-  if (result.log) {
-    log.hidden = false;
-    log.textContent = result.log;
-  }
-  return result;
+const CONTACTS = {
+  conventional: {
+    name: "DJ COCONUT",
+    svg: `
+      <div class="avatar conventional" aria-hidden="true">
+        <svg width="32" height="32" viewBox="0 0 36 36" fill="none">
+          <path d="M6 20C6 13.3726 11.3726 8 18 8C24.6274 8 30 13.3726 30 20" stroke="#38BDF8" stroke-width="2.6" stroke-linecap="round"/>
+          <rect x="4" y="18" width="4.5" height="8.5" rx="2.2" fill="#38BDF8"/>
+          <rect x="27.5" y="18" width="4.5" height="8.5" rx="2.2" fill="#38BDF8"/>
+          <rect x="9.5" y="13" width="17" height="15" rx="4.5" fill="#E2E8F0"/>
+          <rect x="11.5" y="16" width="13" height="5.5" rx="2.5" fill="#0F172A"/>
+          <circle cx="15" cy="18.8" r="1.5" fill="#38BDF8"/>
+          <circle cx="21" cy="18.8" r="1.5" fill="#38BDF8"/>
+          <path d="M14.5 24.5Q18 26.5 21.5 24.5" stroke="#0F172A" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </div>`,
+  },
+  experimental: {
+    name: "DJ TOTALLY COCONUTS",
+    svg: `
+      <div class="avatar experimental" aria-hidden="true">
+        <svg width="34" height="34" viewBox="0 0 36 36" fill="none">
+          <g transform="rotate(-10 18 9)">
+            <rect x="12" y="2.5" width="12" height="8.5" rx="1.5" fill="#A855F7" stroke="#F3E8FF" stroke-width="1"/>
+            <rect x="12" y="8.2" width="12" height="2" fill="#FACC15"/>
+            <rect x="8.5" y="10.2" width="19" height="2.4" rx="1.2" fill="#9333EA" stroke="#F3E8FF" stroke-width="0.9"/>
+          </g>
+          <rect x="4" y="18.5" width="4.5" height="8.5" rx="2.2" fill="#F472B6"/>
+          <rect x="27.5" y="18.5" width="4.5" height="8.5" rx="2.2" fill="#F472B6"/>
+          <rect x="9.5" y="13.5" width="17" height="15.5" rx="4.5" fill="#F3E8FF"/>
+          <circle cx="14.5" cy="19" r="3" fill="#0F172A"/>
+          <circle cx="15.2" cy="18.3" r="1.1" fill="#FACC15"/>
+          <circle cx="21.5" cy="19" r="2.6" fill="#0F172A"/>
+          <path d="M20.2 19C20.2 18.2 21.5 17.8 22.3 18.5C22.9 19.1 22.2 20.3 21.1 20.1" stroke="#38BDF8" stroke-width="1.2" stroke-linecap="round"/>
+          <path d="M13.5 24H22.5" stroke="#0F172A" stroke-width="2" stroke-linecap="round"/>
+          <path d="M17.5 24.2V28.2C17.5 29.7 21 29.7 21 28.2V24.2Z" fill="#FB7185" stroke="#BE123C" stroke-width="0.9"/>
+          <line x1="19.25" y1="24.5" x2="19.25" y2="27.8" stroke="#BE123C" stroke-width="0.8" stroke-linecap="round"/>
+        </svg>
+      </div>`,
+  },
+};
+
+let selectedMode = "conventional";
+let selectedKind = "loop";
+let turns = [];
+
+function esc(str) {
+  return String(str ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-function setStatus(text, isError) {
+// Contact selection
+contactCards.forEach(card => {
+  card.onclick = () => {
+    selectedMode = card.dataset.mode;
+    contactCards.forEach(c => {
+      const isSelected = c === card;
+      c.classList.toggle("selected", isSelected);
+      c.querySelector(".status-dot").textContent = isSelected ? "In Studio" : "Standby";
+    });
+    const dj = CONTACTS[selectedMode];
+    go.textContent = `Ask ${dj.name}`;
+    go.classList.toggle("experimental-btn", selectedMode === "experimental");
+  };
+});
+
+// Tab switching
+tabButtons.forEach(btn => {
+  btn.onclick = () => {
+    tabButtons.forEach(b => b.classList.toggle("active", b === btn));
+    const showHistory = btn.dataset.tab === "history";
+    document.getElementById("tab-chat").hidden = showHistory;
+    document.getElementById("tab-history").hidden = !showHistory;
+    if (showHistory) renderHistory();
+  };
+});
+
+// Kind toggle
+kindButtons.forEach(btn => {
+  btn.onclick = () => {
+    selectedKind = btn.dataset.kind;
+    kindButtons.forEach(b => b.classList.toggle("selected", b === btn));
+    query.placeholder = selectedKind === "effect"
+      ? "e.g. smooth fade-in transition, spooky reverse, spacious echo..."
+      : "e.g. a cool exciting, high-pitch electric guitar";
+  };
+});
+
+query.addEventListener("keydown", e => { if (e.key === "Enter" && !go.disabled) go.click(); });
+
+function setStatus(text, isError = false) {
   status.textContent = text;
   status.className = isError ? "error" : "";
 }
 
-function showItems(items) {
-  list.replaceChildren();
-  controls.hidden = items.length === 0;
-  items.forEach((item, index) => {
-    const row = document.createElement("div");
-    row.className = "item " + item.status;
-    const name = document.createElement("span");
-    name.className = "name";
-    name.textContent = `${index + 1}. ${item.label}`;
-    const state = document.createElement("span");
-    state.className = "state";
-    state.textContent = LABELS[item.status];
-    row.append(name, state);
-    const finished = item.status === "kept" || item.status === "discarded";
-    for (const [text, path] of [["Play", "/play"], ["Keep", "/keep"], ["Discard", "/discard"]]) {
-      const button = document.createElement("button");
-      button.textContent = text;
-      button.disabled = finished;
-      button.onclick = () => send(path, { index }, `${text}: suggestion ${index + 1}`);
-      row.append(button);
-    }
-    list.append(row);
+function buildSysLogHtml(turn) {
+  const parts = [];
+  if (turn.analysis) parts.push(`Analysis: ${JSON.stringify(turn.analysis)}`);
+  if (turn.idea) parts.push(`AI Plan: ${JSON.stringify(turn.idea)}`);
+  if (turn.log) parts.push(turn.log.trim());
+  if (!parts.length) return "";
+  return `
+    <details class="sys-log">
+      <summary>Show system details & logs</summary>
+      <pre>${esc(parts.join("\n\n"))}</pre>
+    </details>`;
+}
+
+function renderActiveTurn() {
+  const latest = turns[turns.length - 1];
+  const container = document.getElementById(`turn-items-${latest.id}`);
+  if (!container) return;
+  container.replaceChildren();
+
+  if (latest.items.length > 0) {
+    const list = document.createElement("div");
+    list.className = "items";
+    latest.items.forEach((item, index) => {
+      const row = document.createElement("div");
+      row.className = "item " + item.status;
+      row.innerHTML = `<span class="name">${index + 1}. ${esc(item.label)}</span><span class="state">${LABELS[item.status] || ""}</span>`;
+      const finished = item.status === "kept" || item.status === "discarded";
+      for (const [text, path] of [["Play", "/play"], ["Keep", "/keep"], ["Discard", "/discard"]]) {
+        const b = document.createElement("button");
+        b.textContent = text;
+        b.disabled = finished;
+        b.onclick = () => sendAction(path, { index }, `${text}: suggestion ${index + 1}`);
+        row.append(b);
+      }
+      list.append(row);
+    });
+    container.append(list);
+
+    const bar = document.createElement("div");
+    bar.className = "audition-bar";
+    const stopBtn = document.createElement("button");
+    stopBtn.textContent = "Stop playback";
+    stopBtn.onclick = () => sendAction("/stop");
+    const doneBtn = document.createElement("button");
+    doneBtn.textContent = "Finish review";
+    doneBtn.onclick = () => sendAction("/done", {}, "Review finished. Save your project in Audacity.");
+    bar.append(stopBtn, doneBtn);
+    container.append(bar);
+  }
+}
+
+function appendTurnToChat(turn) {
+  chatFeed.querySelectorAll(".items button, .audition-bar button").forEach(b => b.disabled = true);
+  const dj = CONTACTS[turn.mode] || CONTACTS.conventional;
+
+  const userRow = document.createElement("div");
+  userRow.className = "msg-row user";
+  userRow.innerHTML = `
+    <div class="bubble">
+      <div class="meta-tags">
+        <span class="tag">${esc(turn.kind)}</span>
+        <span class="tag">to ${esc(dj.name)}</span>
+      </div>
+      <div>${esc(turn.prompt)}</div>
+    </div>`;
+  chatFeed.append(userRow);
+
+  const djRow = document.createElement("div");
+  djRow.className = "msg-row dj";
+  djRow.innerHTML = `
+    ${dj.svg}
+    <div class="bubble">
+      <div class="meta-tags">
+        <span class="tag ${esc(turn.mode)}">${esc(dj.name)}</span>
+        <span class="tag">${esc(turn.provider)}</span>
+      </div>
+      <p class="dj-reply">${esc(turn.reply)}</p>
+      ${turn.error ? `<div class="error-note">${esc(turn.error)}</div>` : ""}
+      <div id="turn-items-${turn.id}"></div>
+      ${buildSysLogHtml(turn)}
+    </div>`;
+  chatFeed.append(djRow);
+  renderActiveTurn();
+  chatFeed.scrollTop = chatFeed.scrollHeight;
+}
+
+function renderHistory() {
+  histCount.textContent = turns.length;
+  if (!turns.length) {
+    historyList.innerHTML = `<div class="card" style="color: var(--muted);">No past turns yet.</div>`;
+    return;
+  }
+  historyList.replaceChildren();
+  [...turns].reverse().forEach(turn => {
+    const dj = CONTACTS[turn.mode] || CONTACTS.conventional;
+    const card = document.createElement("div");
+    card.className = "card";
+    const itemsSummary = turn.items.length
+      ? turn.items.map(it => `<li>${esc(it.label)} — <strong>${esc(it.status)}</strong></li>`).join("")
+      : "<li><em>No playable audio items produced</em></li>";
+    card.innerHTML = `
+      <div class="meta-tags">
+        <span class="tag">${esc(turn.time)}</span>
+        <span class="tag">${esc(turn.kind)}</span>
+        <span class="tag ${esc(turn.mode)}">${esc(dj.name)}</span>
+        <span class="tag">${esc(turn.provider)}</span>
+      </div>
+      <p><strong>You:</strong> ${esc(turn.prompt)}</p>
+      <p><strong>${esc(dj.name)}:</strong> ${esc(turn.reply)}</p>
+      <ul style="margin: 0.4rem 0; padding-left: 1.2rem; font-size: 0.9rem;">${itemsSummary}</ul>
+      ${buildSysLogHtml(turn)}`;
+    historyList.append(card);
   });
 }
 
-go.onclick = async () => {
-  go.disabled = true;
-  setStatus("Searching... this can take a minute.");
-  const result = await send("/search", { mode: mode.value, query: query.value, search: search.value });
-  if (!result.error) setStatus(`${result.items.length} suggestions. Click Play to listen.`);
-  go.disabled = false;
-};
+async function sendAction(path, body = {}, message = "") {
+  const response = await fetch(path, { method: "POST", body: JSON.stringify(body) });
+  const result = await response.json();
+  setStatus(result.error || message, Boolean(result.error));
+  if (turns.length) {
+    const latest = turns[turns.length - 1];
+    latest.items = result.items || [];
+    if (result.log) latest.log = (latest.log ? latest.log + "\n" : "") + result.log;
+    renderActiveTurn();
+    histCount.textContent = turns.length;
+  }
+  return result;
+}
 
-mode.onchange = () => {
-  query.disabled = search.disabled = mode.value !== "";  // the AI writes these itself
+go.onclick = async () => {
+  const promptText = query.value.trim();
+  if (!promptText) {
+    setStatus("Please enter your prompt/wish first.", true);
+    return;
+  }
+  const dj = CONTACTS[selectedMode];
+  go.disabled = true;
+  setStatus(`${dj.name} is listening to your selection and cooking up ideas...`);
+
+  const response = await fetch("/search", {
+    method: "POST",
+    body: JSON.stringify({
+      kind: selectedKind,
+      mode: selectedMode,
+      provider: provider.value,
+      query: promptText,
+      song_context: vibe.value.trim(),
+    }),
+  });
+  const result = await response.json();
+
+  if (result.reply) {
+    const turn = {
+      id: Date.now(),
+      time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      kind: selectedKind,
+      mode: selectedMode,
+      provider: provider.value,
+      prompt: promptText,
+      reply: result.reply,
+      idea: result.idea,
+      analysis: result.analysis,
+      log: result.log || "",
+      items: result.items || [],
+      error: result.error || "",
+    };
+    turns.push(turn);
+    histCount.textContent = turns.length;
+    appendTurnToChat(turn);
+    query.value = "";
+    setStatus(result.error || `${turn.items.length} suggestion(s) from ${dj.name} ready to audition.`, Boolean(result.error));
+  } else {
+    setStatus(result.error || "Something went wrong.", true);
+  }
+  go.disabled = false;
 };
 </script>
 </body>

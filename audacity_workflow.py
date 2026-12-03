@@ -9,7 +9,35 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 # Effects we can preview, mapped to the Audacity command that applies them.
-EFFECTS = {"fade-in": "FadeIn:", "fade-out": "FadeOut:"}
+EFFECTS = {
+    # Fades & Structural
+    "fade-in": ["FadeIn:"],
+    "fade-out": ["FadeOut:"],
+    "reverse": ["Reverse:"],
+    "invert-phase": ["Invert:"],
+
+    # Space & Time (fixed duration)
+    "echo": ["Echo: Delay=0.3 Decay=0.4"],
+    "slapback-delay": ["Echo: Delay=0.11 Decay=0.35"],
+    "reverb": ["Reverb:"],
+
+    # EQ & Filtering
+    "lowpass-muffled": ["Low-passFilter: FREQUENCY=900 ROLLOFF=dB24"],
+    "highpass-thin": ["High-passFilter: FREQUENCY=750 ROLLOFF=dB24"],
+    "bass-boost": ['BassAndTreble: Bass=7 Treble=-2 Gain=-3 Link_Sliders=0'],
+    "treble-crisp": ['BassAndTreble: Bass=-2 Treble=7 Gain=-2 Link_Sliders=0'],
+
+    # Modulation & Wild Character
+    "phaser": ["Phaser:"],
+    "wahwah": ["Wahwah:"],
+    "tremolo": ["Tremolo:"],
+    "distortion-overdrive": ['Distortion: Type="Soft Overdrive"', "Limiter:"],
+    "distortion-fuzz": ['Distortion: Type="Hard Clipping"', "Limiter:"],
+
+    # Dynamics
+    "compressor": ["Compressor:", "Normalize:"],
+    "normalize": ["Normalize:"],
+}
 
 # Accepted answers at the prompt. A number jumps to that suggestion.
 ANSWERS = {
@@ -95,17 +123,23 @@ def quote(value):
 class Selection:
     start: float
     end: float
-    tracks: tuple  # indexes of the selected tracks
+    tracks: tuple  # indexes of the selected audio tracks
+
+    @property
+    def analysis_bounds(self):
+        return self.start, self.end
 
     @classmethod
-    def capture(cls, pipe):
-        """Read the current selection from Audacity and check it is usable."""
+    def capture(cls, pipe, kind=None):
+        """Read the current highlighted selection from Audacity and verify it contains audio."""
         bounds = pipe.info("Selection")
+        all_tracks = pipe.info("Tracks")
         tracks = tuple(
-            index for index, track in enumerate(pipe.info("Tracks")) if track["selected"]
+            i for i, t in enumerate(all_tracks)
+            if t.get("selected") and t.get("kind", "wave") == "wave"
         )
         if bounds["End"] <= bounds["Start"] or not tracks:
-            raise AudacityError("Highlight a time range on an audio track in Audacity.")
+            raise AudacityError("Highlight a time range on an audio track in Audacity first.")
 
         has_audio = any(
             clip["track"] in tracks
@@ -121,30 +155,32 @@ class Selection:
         """Re-select the original time range and tracks."""
         pipe.command(f"SelectTime: Start={self.start} End={self.end} RelativeTo=ProjectStart")
         for position, track in enumerate(self.tracks):
-            mode = "Add" if position else "Set"  # first track replaces, the rest are added
+            mode = "Add" if position else "Set"
             pipe.command(f"Select: Track={track} TrackCount=1 Mode={mode}")
 
     def export(self, pipe, destination):
-        """Save the selected audio to a new .wav file."""
+        """Save the highlighted audio selection to a new .wav file."""
         destination = Path(destination).resolve()
         if destination.suffix.lower() != ".wav" or destination.exists():
             raise AudacityError("Choose a new .wav file for the selection export.")
 
-        # Audacity can export to its temp directory even when Windows blocks
-        # the Audacity process from writing directly to the project folder.
         with TemporaryDirectory() as directory:
             staged = Path(directory) / "selection.wav"
             pipe.command(f"Export2: Filename={quote(staged)} NumChannels=2")
-            if not staged.is_file() or staged.stat().st_size <= 44:  # 44 bytes = empty WAV header
+            if not staged.is_file() or staged.stat().st_size <= 44:
                 raise AudacityError("Audacity did not produce a usable selection export.")
             with staged.open("rb") as source, destination.open("xb") as output:
                 shutil.copyfileobj(source, output)
         return destination
 
-
 def sample_preview(pipe, selection, path):
-    """Import a sample file and place it at the start of the selection."""
-    marker = f"COCONUT-preview-{uuid4().hex}"  # unique name so we can find the new track
+    """Import a sample file and place it at start_time (or selection.start)."""
+    if isinstance(path, tuple):
+        path, start_time = path
+    else:
+        start_time = selection.start
+
+    marker = f"COCONUT-preview-{uuid4().hex}"
 
     def find_track():
         for index, track in enumerate(pipe.info("Tracks")):
@@ -181,7 +217,7 @@ def sample_preview(pipe, selection, path):
             # Move the clip so it starts where the selection starts.
             middle_of_clip = (clips[0]["start"] + clips[0]["end"]) / 2
             pipe.command(f"Select: Track={track} TrackCount=1 Mode=Set")
-            pipe.command(f"SetClip: At={middle_of_clip} Start={selection.start}")
+            pipe.command(f"SetClip: At={middle_of_clip} Start={start_time}")
             selection.restore(pipe)
         except (AudacityError, OSError, ValueError):
             # Setup failed: remove the imported track so the project is left clean.
@@ -196,17 +232,30 @@ def sample_preview(pipe, selection, path):
 
 
 def effect_preview(pipe, selection, effect):
-    """Apply an effect to the selection; rejecting it simply undoes it."""
+    """Apply one or more Audacity effect commands to the selection; rejecting undoes them."""
     selection.restore(pipe)
-    pipe.command(EFFECTS[effect])
+    commands = EFFECTS[effect]
+    if isinstance(commands, str):
+        commands = [commands]
+
+    applied = 0
+    try:
+        for cmd in commands:
+            pipe.command(cmd)
+            applied += 1
+    except Exception:
+        for _ in range(applied):
+            pipe.command("Undo:")
+        selection.restore(pipe)
+        raise
 
     def finish(keep):
         if not keep:
-            pipe.command("Undo:")
+            for _ in range(applied):
+                pipe.command("Undo:")
         selection.restore(pipe)
 
     return finish
-
 
 def ask_decision(count):
     """Prompt until the user gives a valid answer: a number, previous, keep or quit."""
