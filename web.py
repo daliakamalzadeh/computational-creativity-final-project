@@ -8,7 +8,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-from audacity_workflow import AudacityError, AudacityPipe, Selection, effect_preview
+from audacity_workflow import (
+    AudacityError,
+    AudacityPipe,
+    EFFECT_SPECS,
+    Selection,
+    default_effect_params,
+    effect_preview,
+)
 from main import (
     CREATIVITY_MODES,
     analyze_audio,
@@ -93,8 +100,13 @@ def search(query, mode, kind, provider="openai", song_context=""):
         )
         state["idea"] = idea
         state["reply"] = idea["reply"]
+        effect_name = idea["effect"]
         print(f"AI effect: {idea['effect']} — {idea['reason']}")
-        suggestions = [(f"{idea['effect']} ({idea['reason']})", effect_preview, idea["effect"])]
+        suggestions = [(
+            f"{effect_name}: {idea['reason']}",
+            effect_preview,
+            {"effect": effect_name, "params": default_effect_params(effect_name)},
+        )]
     else:
         idea = generate_suggestion(
             analysis, mode, kind=kind, user_prompt=query, song_context=song_context, provider=provider
@@ -152,6 +164,21 @@ def act(path, data):
         state["pipe"].command("Stop:")
     elif path == "/done":
         end_review()
+    elif path == "/tweak":
+        label, preview, value = state["suggestions"][index]
+        if isinstance(value, dict):
+            value["params"] = data.get("params", value.get("params", {}))
+            if state["active"] == index:
+                close_preview(keep=False)
+            show(index)
+            state["pipe"].command("Stop:")
+            state["pipe"].command("Play:")
+    elif path == "/handoff":
+        if state["active"] == index:
+            close_preview(keep=False)
+        else:
+            state["selection"].restore(state["pipe"])
+        state["status"][index] = "manual"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -171,10 +198,20 @@ class Handler(BaseHTTPRequestHandler):
         result["idea"] = state["idea"]
         result["analysis"] = state["analysis"]
         result["log"] = log.getvalue()
-        result["items"] = [
-            {"label": label, "status": "active" if index == state["active"] else state["status"][index]}
-            for index, (label, preview, value) in enumerate(state["suggestions"])
-        ]
+        items_payload = []
+        for index, (label, preview, value) in enumerate(state["suggestions"]):
+            item_info = {
+                "label": label,
+                "status": "active" if index == state["active"] else state["status"][index],
+                "is_effect": isinstance(value, dict),
+            }
+            if isinstance(value, dict):
+                eff = value["effect"]
+                item_info["effect_name"] = eff
+                item_info["params"] = value.get("params", {})
+                item_info["param_schema"] = EFFECT_SPECS[eff]["params"]
+            items_payload.append(item_info)
+        result["items"] = items_payload
         self.reply(json.dumps(result).encode("utf-8"), "application/json")
 
     def reply(self, body, kind):

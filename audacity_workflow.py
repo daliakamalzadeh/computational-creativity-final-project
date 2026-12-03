@@ -8,37 +8,117 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-# Effects we can preview, mapped to the Audacity command that applies them.
-EFFECTS = {
-    # Fades & Structural
-    "fade-in": ["FadeIn:"],
-    "fade-out": ["FadeOut:"],
-    "reverse": ["Reverse:"],
-    "invert-phase": ["Invert:"],
-
-    # Space & Time (fixed duration)
-    "echo": ["Echo: Delay=0.3 Decay=0.4"],
-    "slapback-delay": ["Echo: Delay=0.11 Decay=0.35"],
-    "reverb": ["Reverb:"],
-
-    # EQ & Filtering
-    "lowpass-muffled": ["Low-passFilter: FREQUENCY=900 ROLLOFF=dB24"],
-    "highpass-thin": ["High-passFilter: FREQUENCY=750 ROLLOFF=dB24"],
-    "bass-boost": ['BassAndTreble: Bass=7 Treble=-2 Gain=-3 Link_Sliders=0'],
-    "treble-crisp": ['BassAndTreble: Bass=-2 Treble=7 Gain=-2 Link_Sliders=0'],
-
-    # Modulation & Wild Character
-    "phaser": ["Phaser:"],
-    "wahwah": ["Wahwah:"],
-    "tremolo": ["Tremolo:"],
-    "distortion-overdrive": ['Distortion: Type="Soft Overdrive"', "Limiter:"],
-    "distortion-fuzz": ['Distortion: Type="Hard Clipping"', "Limiter:"],
-
-    # Dynamics
-    "compressor": ["Compressor:", "Normalize:"],
-    "normalize": ["Normalize:"],
+# Parameterized Audacity effect presets: each maps to a command template,
+# optional post-commands (e.g. Limiter:), and slider definitions for the web UI.
+EFFECT_SPECS = {
+    "fade-in": {"cmd": "FadeIn:", "post": [], "params": []},
+    "fade-out": {"cmd": "FadeOut:", "post": [], "params": []},
+    "reverse": {"cmd": "Reverse:", "post": [], "params": []},
+    "invert-phase": {"cmd": "Invert:", "post": [], "params": []},
+    "echo": {
+        "cmd": "Echo: Delay={Delay} Decay={Decay}",
+        "post": [],
+        "params": [
+            {"key": "Delay", "label": "Delay (s)", "min": 0.05, "max": 2.0, "step": 0.05, "default": 0.3},
+            {"key": "Decay", "label": "Decay", "min": 0.05, "max": 0.95, "step": 0.05, "default": 0.4},
+        ],
+    },
+    "slapback-delay": {
+        "cmd": "Echo: Delay={Delay} Decay={Decay}",
+        "post": [],
+        "params": [
+            {"key": "Delay", "label": "Delay (s)", "min": 0.03, "max": 0.4, "step": 0.01, "default": 0.11},
+            {"key": "Decay", "label": "Decay", "min": 0.05, "max": 0.85, "step": 0.05, "default": 0.35},
+        ],
+    },
+    "reverb": {
+        "cmd": "Reverb: RoomSize={RoomSize} WetGain={WetGain}",
+        "post": [],
+        "params": [
+            {"key": "RoomSize", "label": "Room Size (%)", "min": 5, "max": 100, "step": 5, "default": 75},
+            {"key": "WetGain", "label": "Wet Gain (dB)", "min": -24, "max": 6, "step": 1, "default": -1},
+        ],
+    },
+    "lowpass-muffled": {
+        "cmd": "Low-passFilter: FREQUENCY={FREQUENCY} ROLLOFF=dB24",
+        "post": [],
+        "params": [
+            {"key": "FREQUENCY", "label": "Cutoff (Hz)", "min": 150, "max": 6000, "step": 50, "default": 900},
+        ],
+    },
+    "highpass-thin": {
+        "cmd": "High-passFilter: FREQUENCY={FREQUENCY} ROLLOFF=dB24",
+        "post": [],
+        "params": [
+            {"key": "FREQUENCY", "label": "Cutoff (Hz)", "min": 100, "max": 5000, "step": 50, "default": 750},
+        ],
+    },
+    "bass-boost": {
+        "cmd": "BassAndTreble: Bass={Bass} Treble={Treble} Gain=-2 Link_Sliders=0",
+        "post": [],
+        "params": [
+            {"key": "Bass", "label": "Bass (dB)", "min": -12, "max": 15, "step": 1, "default": 7},
+            {"key": "Treble", "label": "Treble (dB)", "min": -12, "max": 15, "step": 1, "default": -2},
+        ],
+    },
+    "treble-crisp": {
+        "cmd": "BassAndTreble: Bass={Bass} Treble={Treble} Gain=-2 Link_Sliders=0",
+        "post": [],
+        "params": [
+            {"key": "Bass", "label": "Bass (dB)", "min": -12, "max": 15, "step": 1, "default": -2},
+            {"key": "Treble", "label": "Treble (dB)", "min": -12, "max": 15, "step": 1, "default": 7},
+        ],
+    },
+    "phaser": {
+        "cmd": "Phaser: Freq={Freq} DryWet={DryWet}",
+        "post": [],
+        "params": [
+            {"key": "Freq", "label": "LFO Rate (Hz)", "min": 0.1, "max": 4.0, "step": 0.1, "default": 0.5},
+            {"key": "DryWet", "label": "Dry/Wet (0-255)", "min": 0, "max": 255, "step": 5, "default": 128},
+        ],
+    },
+    "wahwah": {
+        "cmd": "Wahwah: Freq={Freq} Resonance={Resonance}",
+        "post": [],
+        "params": [
+            {"key": "Freq", "label": "LFO Rate (Hz)", "min": 0.2, "max": 5.0, "step": 0.1, "default": 1.5},
+            {"key": "Resonance", "label": "Resonance", "min": 0.5, "max": 10.0, "step": 0.5, "default": 2.5},
+        ],
+    },
+    "tremolo": {
+        "cmd": "Tremolo: wet={wet} lfo={lfo}",
+        "post": [],
+        "params": [
+            {"key": "wet", "label": "Depth (%)", "min": 10, "max": 100, "step": 5, "default": 70},
+            {"key": "lfo", "label": "Speed (Hz)", "min": 0.5, "max": 20.0, "step": 0.5, "default": 4.0},
+        ],
+    },
+    "distortion-overdrive": {"cmd": 'Distortion: Type="Soft Overdrive"', "post": ["Limiter:"], "params": []},
+    "distortion-fuzz": {"cmd": 'Distortion: Type="Hard Clipping"', "post": ["Limiter:"], "params": []},
+    "compressor": {"cmd": "Compressor:", "post": ["Normalize:"], "params": []},
+    "normalize": {"cmd": "Normalize:", "post": [], "params": []},
 }
 
+EFFECTS = list(EFFECT_SPECS)
+
+def default_effect_params(effect_name):
+    """Return a dict of default parameter values for a given effect."""
+    return {p["key"]: p["default"] for p in EFFECT_SPECS[effect_name]["params"]}
+
+
+def build_effect_commands(effect_name, custom_params=None):
+    """Format the Audacity command list using defaults merged with any user-tweaked values."""
+    spec = EFFECT_SPECS[effect_name]
+    values = default_effect_params(effect_name)
+    if custom_params:
+        for p in spec["params"]:
+            key = p["key"]
+            if key in custom_params:
+                raw = float(custom_params[key])
+                clamped = max(p["min"], min(p["max"], raw))
+                values[key] = int(round(clamped)) if isinstance(p["default"], int) else round(clamped, 4)
+    main_cmd = spec["cmd"].format(**values) if values else spec["cmd"]
+    return [main_cmd, *spec["post"]]
 # Accepted answers at the prompt. A number jumps to that suggestion.
 ANSWERS = {
     "k": "keep", "keep": "keep",
@@ -230,13 +310,17 @@ def sample_preview(pipe, selection, path):
             raise
     return finish
 
+def effect_preview(pipe, selection, value):
+    """Apply an Audacity effect (with optional tweaked params); rejecting undoes all steps."""
+    if isinstance(value, dict):
+        effect_name = value["effect"]
+        custom_params = value.get("params")
+    else:
+        effect_name = value
+        custom_params = None
 
-def effect_preview(pipe, selection, effect):
-    """Apply one or more Audacity effect commands to the selection; rejecting undoes them."""
     selection.restore(pipe)
-    commands = EFFECTS[effect]
-    if isinstance(commands, str):
-        commands = [commands]
+    commands = build_effect_commands(effect_name, custom_params)
 
     applied = 0
     try:

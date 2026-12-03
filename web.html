@@ -161,6 +161,17 @@
   .item.active { border-color: var(--primary); background: #f4f8ff; }
   .item.kept { background: #eef8f0; border-color: #8fd19e; }
   .item.discarded { opacity: 0.5; }
+  .item.manual { background: #fffbeb; border-color: #f59e0b; }
+  .item-wrap { background: #fff; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .item-wrap .item { border: none; border-radius: 0; }
+  .tweak-drawer {
+    background: #f8fafc; border-top: 1px dashed var(--border);
+    padding: 0.7rem 0.85rem; display: flex; flex-direction: column; gap: 0.55rem;
+  }
+  .param-row { display: grid; grid-template-columns: 125px 1fr 56px; align-items: center; gap: 0.6rem; font-size: 0.84rem; }
+  .param-row input[type="range"] { padding: 0; border: none; background: transparent; }
+  .param-val { font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; color: var(--text); }
+  .tweak-actions { display: flex; gap: 0.5rem; margin-top: 0.2rem; }
 
   button {
     padding: 0.4rem 0.75rem; font-size: 0.88rem; border-radius: 7px;
@@ -338,7 +349,8 @@ const [vibe, provider, query, go, status, chatFeed, historyList, histCount] =
 const contactCards = [...document.querySelectorAll(".contact-card")];
 const kindButtons = [...document.querySelectorAll(".kind-btn")];
 const tabButtons = [...document.querySelectorAll(".tab-btn")];
-const LABELS = { open: "", active: "In Audacity", kept: "Kept", discarded: "Discarded" };
+const LABELS = { open: "", active: "In Audacity", kept: "Kept", discarded: "Discarded", manual: "In Audacity UI" };
+let openEditIndex = null;
 
 const CONTACTS = {
   conventional: {
@@ -456,11 +468,16 @@ function renderActiveTurn() {
   if (latest.items.length > 0) {
     const list = document.createElement("div");
     list.className = "items";
+
     latest.items.forEach((item, index) => {
+      const wrap = document.createElement("div");
+      wrap.className = "item-wrap";
+
       const row = document.createElement("div");
       row.className = "item " + item.status;
       row.innerHTML = `<span class="name">${index + 1}. ${esc(item.label)}</span><span class="state">${LABELS[item.status] || ""}</span>`;
-      const finished = item.status === "kept" || item.status === "discarded";
+
+      const finished = ["kept", "discarded", "manual"].includes(item.status);
       for (const [text, path] of [["Play", "/play"], ["Keep", "/keep"], ["Discard", "/discard"]]) {
         const b = document.createElement("button");
         b.textContent = text;
@@ -468,7 +485,84 @@ function renderActiveTurn() {
         b.onclick = () => sendAction(path, { index }, `${text}: suggestion ${index + 1}`);
         row.append(b);
       }
-      list.append(row);
+
+      if (item.is_effect) {
+        const editBtn = document.createElement("button");
+        editBtn.textContent = openEditIndex === index ? "Close Edit" : "Edit";
+        editBtn.disabled = finished;
+        editBtn.onclick = () => {
+          openEditIndex = openEditIndex === index ? null : index;
+          renderActiveTurn();
+        };
+        row.append(editBtn);
+      }
+      wrap.append(row);
+
+      if (item.is_effect && openEditIndex === index && !finished) {
+        const drawer = document.createElement("div");
+        drawer.className = "tweak-drawer";
+        const draftParams = { ...(item.params || {}) };
+
+        if (item.param_schema && item.param_schema.length > 0) {
+          item.param_schema.forEach(p => {
+            const pRow = document.createElement("div");
+            pRow.className = "param-row";
+            const valSpan = document.createElement("span");
+            valSpan.className = "param-val";
+            valSpan.textContent = draftParams[p.key];
+
+            const slider = document.createElement("input");
+            slider.type = "range";
+            slider.min = p.min;
+            slider.max = p.max;
+            slider.step = p.step;
+            slider.value = draftParams[p.key];
+            slider.oninput = () => {
+              draftParams[p.key] = Number(slider.value);
+              valSpan.textContent = slider.value;
+            };
+
+            const lbl = document.createElement("span");
+            lbl.textContent = p.label;
+            pRow.append(lbl, slider, valSpan);
+            drawer.append(pRow);
+          });
+        } else {
+          const note = document.createElement("div");
+          note.style.fontSize = "0.84rem";
+          note.style.color = "var(--muted)";
+          note.textContent = "This effect has no numeric sliders—hand it off to Audacity to adjust it manually.";
+          drawer.append(note);
+        }
+
+        const actions = document.createElement("div");
+        actions.className = "tweak-actions";
+
+        if (item.param_schema && item.param_schema.length > 0) {
+          const applyBtn = document.createElement("button");
+          applyBtn.textContent = "Apply & Play";
+          applyBtn.style.fontWeight = "600";
+          applyBtn.onclick = () =>
+            sendAction("/tweak", { index, params: draftParams }, `Applied tweaked ${item.effect_name} and playing...`);
+          actions.append(applyBtn);
+        }
+
+        const handoffBtn = document.createElement("button");
+        handoffBtn.textContent = "Hand off to Audacity (Effect menu / E)";
+        handoffBtn.onclick = () => {
+          openEditIndex = null;
+          sendAction(
+            "/handoff",
+            { index },
+            `Selection restored in Audacity! Open Effect → ${item.effect_name} (or press E for Realtime Effects) to edit manually.`
+          );
+        };
+        actions.append(handoffBtn);
+        drawer.append(actions);
+        wrap.append(drawer);
+      }
+
+      list.append(wrap);
     });
     container.append(list);
 
@@ -572,6 +666,7 @@ go.onclick = async () => {
   const dj = CONTACTS[selectedMode];
   go.disabled = true;
   setStatus(`${dj.name} is listening to your selection and cooking up ideas...`);
+  openEditIndex = null;
 
   const response = await fetch("/search", {
     method: "POST",
